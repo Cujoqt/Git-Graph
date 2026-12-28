@@ -286,6 +286,12 @@ test("offline before anything loaded says so", async () => {
   expect(header()).toContain("Offline. Nothing loaded yet");
 });
 
+test("an answer that makes no sense is not called offline", async () => {
+  await show();
+  sendStatus(status({ lastOkAt: NOW - 120, error: "failed" }));
+  expect(header()).toContain("GitHub gave an unexpected answer. Last updated 2 minutes ago");
+});
+
 test("a rate limit shows the age of the graph", async () => {
   await show();
   sendStatus(status({ lastOkAt: NOW - 120, error: "rateLimited" }));

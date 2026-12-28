@@ -56,8 +56,10 @@ pub async fn wait_for<F: Future<Output = ()>>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SyncError {
-    /// No usable answer; also covers answers that make no sense.
+    /// GitHub could not be reached.
     Offline,
+    /// An answer that makes no sense, or a keychain that would not open.
+    Failed,
     RateLimited,
     SignedOut,
     /// Deleted, moved, or no longer shared with the app.
@@ -86,8 +88,8 @@ pub enum SyncEvent {
 enum Failed {
     SignedOut,
     Github(GithubError),
-    /// The token could not be refreshed just now.
-    Offline,
+    /// The token could not be read or refreshed just now.
+    Auth(AuthError),
 }
 
 /// Polls until the repository is gone or the user is signed out. `now` gives
@@ -140,7 +142,12 @@ pub async fn run<P: Future<Output = ()>>(
                 if matches!(failed, Failed::Github(GithubError::Api(_))) {
                     delay = delay.max(SLOW);
                 }
-                (Some(SyncError::Offline), Some(delay))
+                let error = match failed {
+                    Failed::Github(GithubError::Network(_))
+                    | Failed::Auth(AuthError::Network(_)) => SyncError::Offline,
+                    _ => SyncError::Failed,
+                };
+                (Some(error), Some(delay))
             }
         };
         emit(SyncEvent::Status(SyncStatus {
@@ -181,7 +188,7 @@ fn usable(token: Result<Option<String>, AuthError>) -> Result<String, Failed> {
     match token {
         Ok(Some(token)) => Ok(token),
         Ok(None) | Err(AuthError::RefreshFailed) => Err(Failed::SignedOut),
-        Err(_) => Err(Failed::Offline),
+        Err(error) => Err(Failed::Auth(error)),
     }
 }
 

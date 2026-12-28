@@ -123,6 +123,12 @@ export default function Live({ repo, onLeave, onSignedOut }: Props) {
   );
 }
 
+const troubles: Partial<Record<NonNullable<bridge.SyncStatus["error"]>, string>> = {
+  offline: "Offline.",
+  failed: "GitHub gave an unexpected answer.",
+  rateLimited: "GitHub asked the app to slow down.",
+};
+
 type FreshnessProps = { status: bridge.SyncStatus | null; loadedAt: number | null };
 
 /** How old the graph is, and why if it is not being renewed. */
@@ -130,12 +136,7 @@ function Freshness({ status, loadedAt }: FreshnessProps) {
   const now = useNow(1);
   const at = status?.lastOkAt ?? loadedAt;
   const age = at === null ? null : ago(now - at);
-  const trouble =
-    status?.error === "offline"
-      ? "Offline."
-      : status?.error === "rateLimited"
-        ? "GitHub asked the app to slow down."
-        : "";
+  const trouble = (status?.error && troubles[status.error]) ?? "";
   const words = trouble
     ? age === null
       ? " Nothing loaded yet"

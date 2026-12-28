@@ -322,7 +322,7 @@ async fn an_odd_answer_waits_at_least_a_minute() {
     let mut running = Loop::start(&server, signed_in());
 
     let turn = running.turn().await;
-    assert_eq!(turn.status, status(None, Some(SyncError::Offline)));
+    assert_eq!(turn.status, status(None, Some(SyncError::Failed)));
     assert_eq!(go(turn.wait), 60);
     let turn = running.turn().await;
     assert_eq!(go(turn.wait), 60);
@@ -378,19 +378,51 @@ async fn a_dead_refresh_token_is_signed_out() {
 
 #[tokio::test]
 async fn a_failed_refresh_keeps_the_tokens_and_tries_again() {
-    for response in [
-        ResponseTemplate::new(503),
-        ok(json!({ "error": "something_new" })),
+    for (response, error) in [
+        (ResponseTemplate::new(503), SyncError::Offline),
+        (ok(json!({ "error": "something_new" })), SyncError::Failed),
     ] {
         let server = MockServer::start().await;
         token_endpoint(&server, response).await;
         let mut running = Loop::start(&server, Some(tokens("old", 0)));
 
         let turn = running.turn().await;
-        assert_eq!(turn.status, status(None, Some(SyncError::Offline)));
+        assert_eq!(turn.status, status(None, Some(error)));
         assert_eq!(go(turn.wait), 20);
         assert!(running.store.load().unwrap().is_some());
     }
+}
+
+struct Locked;
+
+impl TokenStore for Locked {
+    fn load(&self) -> Result<Option<Tokens>, String> {
+        Err("locked".into())
+    }
+
+    fn save(&self, _: &Tokens) -> Result<(), String> {
+        Err("locked".into())
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        Err("locked".into())
+    }
+}
+
+#[tokio::test]
+async fn a_locked_keychain_is_not_offline() {
+    let server = MockServer::start().await;
+    let backend = Backend::new(endpoints(&server), "cid", Arc::new(Locked));
+    let (emit, mut events) = mpsc::unbounded_channel();
+
+    backend.watch("octo".into(), "graph".into(), move |event| {
+        let _ = emit.send(event);
+    });
+
+    let Some(SyncEvent::Status(seen)) = events.recv().await else {
+        panic!("a status should come first");
+    };
+    assert_eq!(seen, status(None, Some(SyncError::Failed)));
 }
 
 #[tokio::test]
@@ -435,6 +467,8 @@ fn events_reach_the_web_view_in_its_words() {
         sent,
         json!({ "owner": "octo", "name": "graph", "lastOkAt": 5, "error": "rateLimited" })
     );
+    let sent = serde_json::to_value(SyncError::Failed).unwrap();
+    assert_eq!(sent, "failed");
     let sent = serde_json::to_value(status(None, Some(SyncError::SignedOut))).unwrap();
     assert_eq!(
         sent,

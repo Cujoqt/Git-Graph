@@ -231,3 +231,25 @@ src/screens/      SignIn.tsx  Repos.tsx  Live.tsx  theme.css
 - [ ] **Step 5: Screenshot** the screen with fixture data in the pre-installed Chromium and compare with canvas screen 3.
 - [ ] **Step 6 (owner): Acceptance** on a real computer: push a commit; it appears within about 10 seconds.
 - [ ] **Step 7: Commit** "Add the live graph screen".
+
+---
+
+### Task 10: Live demo and README
+
+**Files:**
+- Create: `src/demo/bridge.ts`, `src/demo/sample.ts`, `.github/workflows/pages.yml`, `scripts/record-demo.mjs`, `docs/media/live-graph.gif`
+- Modify: `vite.config.ts`, `package.json`, `README.md`
+- Test: `src/demo/bridge.test.ts`
+
+**Interfaces:**
+- Consumes: everything `src/bridge.ts` exports, and the screens.
+- Produces: `npm run build:demo` → `dist-demo/`, a static site that runs the real screens on sample data. Vite mode `demo` aliases `src/bridge.ts` to `src/demo/bridge.ts`. Base path `/Git-Graph/`.
+
+- [ ] **Step 1: Write failing tests:** `demo bridge exports every name the real bridge exports`; `demo sign-in shows a code and then lists sample repositories`; `demo pushes a new commit every 4 seconds while watched` (fake timers).
+- [ ] **Step 2: Run** `npm test`; expect FAIL.
+- [ ] **Step 3: Implement.** Sample repository `Git-Graph`, with the branches and commit titles of the design canvas; no network requests; a visible line "Demo with sample data".
+- [ ] **Step 4: Run** `npm test` and `npm run build:demo`; expect PASS.
+- [ ] **Step 5: Add** `pages.yml`: on push to `main`, build the demo and deploy with `actions/deploy-pages`.
+- [ ] **Step 6: Record** the demo's live graph in the pre-installed Chromium into `docs/media/live-graph.gif` (under 5 MB, using `ffmpeg`).
+- [ ] **Step 7: Write the README:** what it is, the GIF linking to `https://cujoqt.github.io/Git-Graph/`, a "Try the live demo" link, how to build, what works today and what is coming, licence. State that there are no installers yet.
+- [ ] **Step 8: Commit** "Add live demo and README".

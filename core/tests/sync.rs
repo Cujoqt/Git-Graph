@@ -114,7 +114,7 @@ fn answer(commits: &[&str]) -> Value {
         "rateLimit": { "cost": 4, "remaining": 4990, "resetAt": "2026-12-28T10:00:00Z" },
         "repository": {
             "defaultBranchRef": { "name": "main", "target": { "history": { "nodes": nodes } } },
-            "pullRequests": { "nodes": [] }
+            "pullRequests": { "totalCount": 0, "nodes": [] }
         }
     }})
 }

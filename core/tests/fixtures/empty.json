@@ -3,7 +3,7 @@
     "rateLimit": { "cost": 1, "remaining": 4999, "resetAt": "2026-12-28T10:00:00Z" },
     "repository": {
       "defaultBranchRef": null,
-      "pullRequests": { "nodes": [] }
+      "pullRequests": { "totalCount": 0, "nodes": [] }
     }
   }
 }

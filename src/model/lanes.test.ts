@@ -60,6 +60,7 @@ function snapshot(activity: Activity[], extra: Partial<Snapshot> = {}): Snapshot
       ...names.map((name) => ({ name, commits: [commit(`${name}-1`), commit("m1")] })),
     ],
     pulls: [],
+    pullCount: 0,
     // Newest first, as GitHub lists it.
     activity: [...activity].sort((a, b) => b.at.localeCompare(a.at)),
     fetchedAt: NOW,

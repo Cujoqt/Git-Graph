@@ -65,6 +65,7 @@ function snapshot(extra: Partial<Snapshot> = {}): Snapshot {
     defaultBranch: "main",
     branches: [{ name: "main", commits: [commit("m2", { parents: ["m1"] }), commit("m1")] }],
     pulls: [],
+    pullCount: 0,
     activity: [],
     fetchedAt: NOW,
     ...extra,

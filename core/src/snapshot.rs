@@ -126,7 +126,10 @@ pub struct Snapshot {
     pub default_branch: String,
     /// The default branch first; empty for an empty repository.
     pub branches: Vec<Branch>,
+    /// The open ones updated last.
     pub pulls: Vec<PullRequest>,
+    /// All the open ones, which can be more than `pulls` holds.
+    pub pull_count: u32,
     /// Newest first.
     pub activity: Vec<Activity>,
     /// Unix seconds.
@@ -228,9 +231,13 @@ impl Fetcher {
                 name: name.to_owned(),
                 default_branch,
                 branches,
+                pull_count: repo.pull_requests.total_count,
                 pulls: repo
                     .pull_requests
-                    .items()
+                    .nodes
+                    .into_iter()
+                    .flatten()
+                    .flatten()
                     .map(|pull| pull.into_pull(owner))
                     .collect(),
                 activity,
@@ -339,6 +346,7 @@ fn request(owner: &str, name: &str, branches: &[String]) -> Value {
       target {{ ... on Commit {{ history(first: $defaultHistory) {{ nodes {{ ...commit }} }} }} }}
     }}
     pullRequests(states: OPEN, first: $pulls, orderBy: {{ field: UPDATED_AT, direction: DESC }}) {{
+      totalCount
       nodes {{
         number title body headRefName headRefOid createdAt isCrossRepository
         author {{ login avatarUrl }}
@@ -441,10 +449,17 @@ struct RateLimit {
 #[serde(rename_all = "camelCase")]
 struct Repository {
     default_branch_ref: Option<Ref>,
-    pull_requests: Nodes<ApiPull>,
+    pull_requests: Pulls,
     /// The aliases `b0`, `b1` and so on.
     #[serde(flatten)]
     refs: HashMap<String, Option<Ref>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pulls {
+    total_count: u32,
+    nodes: Option<Vec<Option<ApiPull>>>,
 }
 
 #[derive(Deserialize)]

@@ -34,15 +34,32 @@ export const signInCancel = () => invoke<void>("sign_in_cancel");
 export const signOut = () => invoke<void>("sign_out");
 export const listRepos = () => invoke<Repo[]>("list_repos");
 export type SyncStatus = {
+  /** The repository this is about. */
+  owner: string;
+  name: string;
   /** Unix seconds; `null` until a poll has worked. */
   lastOkAt: number | null;
   /** After `signedOut` or `gone` the watch has ended. */
   error: "offline" | "rateLimited" | "signedOut" | "gone" | null;
 };
 
+/** Settles with the latest `watch` or `unwatch`. */
+let lastWatchCall: Promise<unknown> = Promise.resolve();
+
+/** Rust runs commands in no set order, so each waits for the one before. */
+function inTurn<T>(call: () => Promise<T>): Promise<T> {
+  const next = lastWatchCall.then(
+    () => call(),
+    () => call(),
+  );
+  lastWatchCall = next;
+  return next;
+}
+
 /** Polls a repository, replacing any watch under way. Listen first. */
-export const watch = (owner: string, name: string) => invoke<void>("watch", { owner, name });
-export const unwatch = () => invoke<void>("unwatch");
+export const watch = (owner: string, name: string) =>
+  inTurn(() => invoke<void>("watch", { owner, name }));
+export const unwatch = () => inTurn(() => invoke<void>("unwatch"));
 /** A new picture of the watched repository, sent only when something changed. */
 export const onSnapshot = (handle: (snapshot: Snapshot) => void): Promise<UnlistenFn> =>
   listen<Snapshot>("snapshot", (event) => handle(event.payload));

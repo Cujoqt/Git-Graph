@@ -148,3 +148,43 @@ test("a branch keeps its colour when another appears", () => {
     expect(colour(s, `other-${i}`)).not.toBe(alone);
   }
 });
+
+/** Builds `before`, then `after` with the colours of the first, and compares. */
+function expectSameColours(before: Snapshot, after: Snapshot) {
+  const colours = (lanes: { key: string; color: string }[]) =>
+    new Map(lanes.map((l) => [l.key, l.color]));
+  const first = colours(buildLanes(before, NOW).lanes);
+  const second = buildLanes(after, NOW, first).lanes;
+  for (const lane of second) {
+    if (first.has(lane.key)) expect([lane.key, lane.color]).toEqual([lane.key, first.get(lane.key)]);
+  }
+  expect(new Set(second.map((l) => l.color)).size).toBe(second.length);
+}
+
+test("surviving lanes keep their colour when a seventh folds one out", () => {
+  // Many sets of names, so that some have a lane that stepped past another.
+  for (let i = 0; i < 40; i++) {
+    const six = [1, 2, 3, 4, 5, 6].map((n) => push(`r${i}-b${n}`, n * 60));
+    expectSameColours(snapshot(six), snapshot([...six, push(`r${i}-new`, 10)]));
+  }
+});
+
+test("lanes keep their colour when an old activity entry leaves the window", () => {
+  for (let i = 0; i < 40; i++) {
+    const rest = [push(`first-${i}`, 60), push(`other-${i}`, 2 * HOUR)];
+    const oldest = push(`first-${i}`, 3 * HOUR);
+    expectSameColours(snapshot([...rest, oldest]), snapshot(rest));
+  }
+});
+
+test("a previous colour that two lanes share goes to one of them", () => {
+  const s = snapshot([push("one", 60), push("two", 120)]);
+  const previous = new Map([
+    ["one", COLOURS[0]],
+    ["two", COLOURS[0]],
+    ["gone", COLOURS[1]],
+  ]);
+  const colours = buildLanes(s, NOW, previous).lanes.map((l) => l.color);
+  expect(colours).toContain(COLOURS[0]);
+  expect(new Set(colours).size).toBe(2);
+});

@@ -67,6 +67,9 @@ pub enum SyncError {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
+    /// The repository this is about.
+    pub owner: String,
+    pub name: String,
     /// When the graph on screen was last known to be true, in Unix seconds.
     pub last_ok_at: Option<u64>,
     pub error: Option<SyncError>,
@@ -140,7 +143,12 @@ pub async fn run<P: Future<Output = ()>>(
                 (Some(SyncError::Offline), Some(delay))
             }
         };
-        emit(SyncEvent::Status(SyncStatus { last_ok_at, error }));
+        emit(SyncEvent::Status(SyncStatus {
+            owner: owner.to_owned(),
+            name: name.to_owned(),
+            last_ok_at,
+            error,
+        }));
         let Some(delay) = delay else { return };
         pause(delay).await;
     }

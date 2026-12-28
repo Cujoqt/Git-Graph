@@ -150,11 +150,14 @@ impl Backend {
             Ok(repos) => Ok(repos),
             // A token GitHub rejects is no use to keep.
             Err(GithubError::Unauthorized) => {
-                self.watcher.stop();
-                Err(match self.session.sign_out() {
-                    Ok(()) => SIGNED_OUT,
+                let failure = match self.session.forget(&token) {
+                    // A newer sign-in replaced that token; it stands.
+                    Ok(false) => return Err(FAILED),
+                    Ok(true) => SIGNED_OUT,
                     Err(_) => SIGNED_OUT_NOT_REMOVED,
-                })
+                };
+                self.watcher.stop();
+                Err(failure)
             }
             Err(GithubError::RateLimited { .. }) => Err(RATE_LIMITED),
             Err(GithubError::Network(_)) => Err(OFFLINE),

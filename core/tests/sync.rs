@@ -227,7 +227,12 @@ fn go(wait: Option<(u64, oneshot::Sender<()>)>) -> u64 {
 }
 
 fn status(last_ok_at: Option<u64>, error: Option<SyncError>) -> SyncStatus {
-    SyncStatus { last_ok_at, error }
+    SyncStatus {
+        owner: "octo".into(),
+        name: "graph".into(),
+        last_ok_at,
+        error,
+    }
 }
 
 fn signed_in() -> Option<Tokens> {
@@ -426,9 +431,15 @@ async fn a_rejected_fresh_token_is_signed_out() {
 #[test]
 fn events_reach_the_web_view_in_its_words() {
     let sent = serde_json::to_value(status(Some(5), Some(SyncError::RateLimited))).unwrap();
-    assert_eq!(sent, json!({ "lastOkAt": 5, "error": "rateLimited" }));
+    assert_eq!(
+        sent,
+        json!({ "owner": "octo", "name": "graph", "lastOkAt": 5, "error": "rateLimited" })
+    );
     let sent = serde_json::to_value(status(None, Some(SyncError::SignedOut))).unwrap();
-    assert_eq!(sent, json!({ "lastOkAt": null, "error": "signedOut" }));
+    assert_eq!(
+        sent,
+        json!({ "owner": "octo", "name": "graph", "lastOkAt": null, "error": "signedOut" })
+    );
 }
 
 /// Events from a watch, each marked with the watch it came from.
@@ -449,9 +460,13 @@ async fn slow_server() -> MockServer {
 }
 
 async fn until_asked(server: &MockServer) {
+    until_requested(server, "/graphql").await;
+}
+
+async fn until_requested(server: &MockServer, at: &str) {
     loop {
         let requests = server.received_requests().await.unwrap();
-        if requests.iter().any(|r| r.url.path() == "/graphql") {
+        if requests.iter().any(|r| r.url.path() == at) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -500,4 +515,53 @@ async fn unwatching_and_signing_out_stop_the_watch() {
 
         assert!(seen.lock().unwrap().is_empty());
     }
+}
+
+/// Lists repositories while a watch runs, the list request being rejected.
+/// `meanwhile` acts on the store while that request is on its way.
+async fn rejected_listing(
+    meanwhile: impl FnOnce(&Memory),
+) -> (Result<(), &'static str>, Arc<Memory>, Vec<&'static str>) {
+    let server = slow_server().await;
+    let rejected = ResponseTemplate::new(401).set_delay(Duration::from_millis(100));
+    Mock::given(method("GET"))
+        .and(path("/user/installations"))
+        .respond_with(rejected)
+        .mount(&server)
+        .await;
+    let store = Arc::new(Memory(Mutex::new(signed_in())));
+    let backend = Arc::new(Backend::new(endpoints(&server), "cid", store.clone()));
+    let seen = Seen::default();
+    backend.watch("octo".into(), "graph".into(), record(&seen, "watch"));
+    until_asked(&server).await;
+
+    let listing = tokio::spawn({
+        let backend = backend.clone();
+        async move { backend.list_repos(NOW).await.map(drop) }
+    });
+    until_requested(&server, "/user/installations").await;
+    meanwhile(&store);
+    let listed = listing.await.unwrap();
+    settle().await;
+    let seen = seen.lock().unwrap().clone();
+    (listed, store, seen)
+}
+
+#[tokio::test]
+async fn a_rejected_listing_signs_out_and_stops_the_watch() {
+    let (listed, store, seen) = rejected_listing(|_| {}).await;
+
+    assert_eq!(listed, Err("signedOut"));
+    assert!(store.load().unwrap().is_none());
+    assert!(seen.is_empty());
+}
+
+#[tokio::test]
+async fn a_listing_with_an_outdated_token_leaves_the_newer_sign_in_alone() {
+    let newer = |store: &Memory| store.save(&tokens("newer", u64::MAX)).unwrap();
+    let (listed, store, seen) = rejected_listing(newer).await;
+
+    assert_eq!(listed, Err("failed"));
+    assert_eq!(store.load().unwrap().unwrap().access_token, "newer");
+    assert_eq!(seen, ["watch", "watch"]);
 }

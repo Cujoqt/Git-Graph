@@ -101,15 +101,16 @@ impl Session {
     }
 
     /// Signs out if `rejected` is still the current access token, so that a
-    /// newer sign-in is left alone. Errors as for [`Self::sign_out`].
-    pub fn forget(&self, rejected: &str) -> Result<(), String> {
+    /// newer sign-in is left alone; says whether it did. Errors as for
+    /// [`Self::sign_out`].
+    pub fn forget(&self, rejected: &str) -> Result<bool, String> {
         let mut state = self.inner.state();
         match self.inner.current(&mut state) {
             Ok(Some(current)) if current.access_token == rejected => {
                 state.generation += 1;
-                self.inner.write(&mut state, None)
+                self.inner.write(&mut state, None).map(|()| true)
             }
-            Ok(_) => Ok(()),
+            Ok(_) => Ok(false),
             Err(why) => Err(why.to_string()),
         }
     }

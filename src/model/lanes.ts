@@ -25,10 +25,14 @@ type Candidate = Omit<Lane, "color"> & {
 
 const seconds = (at: string) => Date.parse(at) / 1000;
 
-/** `now` is in Unix seconds. */
+/**
+ * `now` is in Unix seconds. Pass the colours of the last lanes drawn for this
+ * repository as `previous`, by lane key, and those lanes keep them.
+ */
 export function buildLanes(
   s: Snapshot,
   now: number,
+  previous?: ReadonlyMap<string, string>,
 ): { main: Lane; lanes: Lane[]; folded: string[] } {
   const commitsOf = new Map(s.branches.map((b) => [b.name, b.commits]));
   const mainCommits = commitsOf.get(s.defaultBranch) ?? [];
@@ -77,7 +81,7 @@ export function buildLanes(
     (a, b) => Number(b.waiting) - Number(a.waiting) || b.pushed - a.pushed,
   );
   const shown = ordered.slice(0, MAX_LANES);
-  const colors = pickColours(shown);
+  const colors = pickColours(shown, previous);
   return {
     main: {
       key: s.defaultBranch,
@@ -102,18 +106,30 @@ function latest(pull: PullRequest): number {
 }
 
 /**
- * Each lane starts from its key's hash and steps past colours in use. The
- * longest-standing lanes pick first, so a new one cannot take theirs.
+ * Lanes keep their previous colour. The others start from their key's hash and
+ * step past colours in use. In both, the longest-standing lanes pick first.
  */
-function pickColours(lanes: Candidate[]): Map<string, string> {
-  const taken = new Set<number>();
+function pickColours(
+  lanes: Candidate[],
+  previous?: ReadonlyMap<string, string>,
+): Map<string, string> {
   const colors = new Map<string, string>();
+  const taken = new Set<string>();
+  const take = (key: string, color: string) => {
+    colors.set(key, color);
+    taken.add(color);
+  };
   const eldestFirst = [...lanes].sort((a, b) => a.seen - b.seen || a.key.localeCompare(b.key));
   for (const { key } of eldestFirst) {
+    const kept = previous?.get(key);
+    if (kept !== undefined && !taken.has(kept)) take(key, kept);
+  }
+  // There are as many colours as lanes, so a free one is always found.
+  for (const { key } of eldestFirst) {
+    if (colors.has(key)) continue;
     let i = hash(key) % COLOURS.length;
-    while (taken.has(i)) i = (i + 1) % COLOURS.length;
-    taken.add(i);
-    colors.set(key, COLOURS[i]);
+    while (taken.has(COLOURS[i])) i = (i + 1) % COLOURS.length;
+    take(key, COLOURS[i]);
   }
   return colors;
 }

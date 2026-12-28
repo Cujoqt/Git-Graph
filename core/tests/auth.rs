@@ -206,10 +206,36 @@ async fn refresh_sends_no_secret() {
 #[tokio::test]
 async fn rejected_refresh_fails() {
     for status in [200, 400, 401] {
-        let server = server_with(TOKEN, status, json!({"error": "bad_refresh_token"})).await;
-        let result = refresh(&endpoints(&server), "cid", "ghr_old", 0).await;
-        assert_eq!(result.unwrap_err(), AuthError::RefreshFailed);
+        for code in ["bad_refresh_token", "invalid_grant"] {
+            let err = refresh_error(status, json!({"error": code})).await;
+            assert_eq!(err, AuthError::RefreshFailed, "{status} {code}");
+        }
     }
+}
+
+async fn refresh_error(status: u16, body: Value) -> AuthError {
+    let server = server_with(TOKEN, status, body).await;
+    refresh(&endpoints(&server), "cid", "ghr_old", 0)
+        .await
+        .unwrap_err()
+}
+
+#[tokio::test]
+async fn other_refresh_answers_keep_the_grant() {
+    let bad = [
+        (200, json!({"error": "incorrect_client_credentials"})),
+        (404, json!({"error": "Not Found"})),
+        (403, json!({"error": "blocked"})),
+        (400, json!({"message": "Bad Request"})),
+        (401, json!({"message": "Bad credentials"})),
+        (401, json!({})),
+    ];
+    for (status, body) in bad {
+        let err = refresh_error(status, body.clone()).await;
+        assert!(matches!(err, AuthError::Bad(_)), "{status} {body}: {err:?}");
+    }
+    let err = refresh_error(200, json!({"error": "temporarily_unavailable"})).await;
+    assert!(matches!(err, AuthError::Network(_)), "{err:?}");
 }
 
 #[tokio::test]

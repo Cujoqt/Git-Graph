@@ -229,8 +229,17 @@ pub async fn refresh(
         ("refresh_token", refresh_token),
     ];
     let answer = post(ep, "/login/oauth/access_token", &form).await?;
-    if answer.oauth_error().is_some() || matches!(answer.status, 400 | 401) {
-        return Err(AuthError::RefreshFailed);
-    }
-    answer.tokens(now)
+    let Some(e) = answer.oauth_error() else {
+        return answer.tokens(now);
+    };
+    // `RefreshFailed` makes the caller discard the tokens, so only a code that
+    // says the grant is dead may produce it.
+    Err(match e.error.as_str() {
+        "bad_refresh_token" | "invalid_grant" => AuthError::RefreshFailed,
+        "temporarily_unavailable" => AuthError::Network("temporarily unavailable".into()),
+        code @ ("incorrect_client_credentials" | "unsupported_grant_type") => {
+            AuthError::Bad(code.into())
+        }
+        _ => AuthError::Bad("unknown OAuth error".into()),
+    })
 }

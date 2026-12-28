@@ -4,7 +4,7 @@ use std::fmt;
 use std::time::Duration;
 
 use reqwest::StatusCode;
-use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
+use reqwest::header::{ACCEPT, ETAG, HeaderMap, HeaderValue, IF_NONE_MATCH};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -98,6 +98,32 @@ impl From<ApiRepo> for Repo {
     }
 }
 
+/// What a conditional request came back with.
+pub(crate) enum Conditional<T> {
+    /// The copy the `etag` belongs to is still current.
+    Unchanged,
+    Fresh {
+        etag: Option<String>,
+        value: T,
+    },
+    /// Not allowed, not there, or nothing to list in an empty repository.
+    Refused,
+}
+
+#[derive(Deserialize)]
+struct GraphQl {
+    data: Option<serde_json::Value>,
+    #[serde(default)]
+    errors: Vec<GraphQlError>,
+}
+
+/// The message is left out, so that it cannot end up in a [`GithubError`].
+#[derive(Deserialize)]
+struct GraphQlError {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
 pub struct Github {
     ep: Endpoints,
     /// Kept so that polling reuses connections.
@@ -165,6 +191,76 @@ impl Github {
         Ok(all)
     }
 
+    /// `path` starts with `/`.
+    pub(crate) async fn get_path<T: DeserializeOwned>(
+        &self,
+        token: &str,
+        path: &str,
+    ) -> Result<T, GithubError> {
+        self.get(token, &format!("{}{path}", self.ep.api)).await
+    }
+
+    pub(crate) async fn get_if_changed<T: DeserializeOwned>(
+        &self,
+        token: &str,
+        path: &str,
+        etag: Option<&str>,
+    ) -> Result<Conditional<T>, GithubError> {
+        let url = format!("{}{path}", self.ep.api);
+        let mut request = self.client.get(url).bearer_auth(token);
+        if let Some(etag) = etag {
+            request = request.header(IF_NONE_MATCH, etag);
+        }
+        let response = request.send().await.map_err(network)?;
+        let status = response.status();
+        if status == StatusCode::NOT_MODIFIED && etag.is_some() {
+            return Ok(Conditional::Unchanged);
+        }
+        if !status.is_success() {
+            return match error_for(status, response.headers(), unix_now()) {
+                error @ GithubError::RateLimited { .. } => Err(error),
+                _ if matches!(status.as_u16(), 403 | 404 | 409) => Ok(Conditional::Refused),
+                error => Err(error),
+            };
+        }
+        let etag = response
+            .headers()
+            .get(ETAG)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let value = read(response).await?;
+        Ok(Conditional::Fresh { etag, value })
+    }
+
+    /// The `data` of a GraphQL query. Any error in the answer fails it all.
+    pub(crate) async fn graphql<T: DeserializeOwned>(
+        &self,
+        token: &str,
+        body: &serde_json::Value,
+    ) -> Result<T, GithubError> {
+        let response = self
+            .client
+            .post(format!("{}/graphql", self.ep.api))
+            .bearer_auth(token)
+            .json(body)
+            .send()
+            .await
+            .map_err(network)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(error_for(status, response.headers(), unix_now()));
+        }
+        let headers = response.headers().clone();
+        let answer: GraphQl = read(response).await?;
+        if !answer.errors.is_empty() {
+            return Err(graphql_error(&answer.errors, &headers, unix_now()));
+        }
+        answer
+            .data
+            .and_then(|data| serde_json::from_value(data).ok())
+            .ok_or_else(unreadable)
+    }
+
     async fn get<T: DeserializeOwned>(&self, token: &str, url: &str) -> Result<T, GithubError> {
         let response = self
             .client
@@ -177,10 +273,38 @@ impl Github {
         if !status.is_success() {
             return Err(error_for(status, response.headers(), unix_now()));
         }
-        let body = response.bytes().await.map_err(network)?;
-        // The parser's message can quote values from the body, so drop it.
-        serde_json::from_slice(&body).map_err(|_| GithubError::Api("unreadable response".into()))
+        read(response).await
     }
+}
+
+async fn read<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, GithubError> {
+    let body = response.bytes().await.map_err(network)?;
+    // The parser's message can quote values from the body, so drop it.
+    serde_json::from_slice(&body).map_err(|_| unreadable())
+}
+
+fn unreadable() -> GithubError {
+    GithubError::Api("unreadable response".into())
+}
+
+fn graphql_error(errors: &[GraphQlError], headers: &HeaderMap, now: u64) -> GithubError {
+    let is = |kind: &str| errors.iter().any(|e| e.kind.as_deref() == Some(kind));
+    if is("RATE_LIMITED") || is("RATE_LIMIT") {
+        let reset_at = if let Some(wait) = number(headers, "retry-after") {
+            now.saturating_add(wait)
+        } else {
+            number(headers, "x-ratelimit-reset").unwrap_or(now + DEFAULT_WAIT)
+        };
+        GithubError::RateLimited { reset_at }
+    } else if is("NOT_FOUND") {
+        GithubError::NotFound
+    } else {
+        GithubError::Api("GraphQL query failed".into())
+    }
+}
+
+fn number(headers: &HeaderMap, name: &str) -> Option<u64> {
+    headers.get(name)?.to_str().ok()?.parse().ok()
 }
 
 fn network(err: reqwest::Error) -> GithubError {
@@ -188,16 +312,15 @@ fn network(err: reqwest::Error) -> GithubError {
 }
 
 fn error_for(status: StatusCode, headers: &HeaderMap, now: u64) -> GithubError {
-    let number = |name: &str| -> Option<u64> { headers.get(name)?.to_str().ok()?.parse().ok() };
     let api = || GithubError::Api(format!("HTTP {}", status.as_u16()));
     match status {
         StatusCode::UNAUTHORIZED => GithubError::Unauthorized,
         StatusCode::NOT_FOUND => GithubError::NotFound,
         StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => {
-            let reset_at = if let Some(wait) = number("retry-after") {
+            let reset_at = if let Some(wait) = number(headers, "retry-after") {
                 now.saturating_add(wait)
-            } else if number("x-ratelimit-remaining") == Some(0) {
-                number("x-ratelimit-reset").unwrap_or(now + DEFAULT_WAIT)
+            } else if number(headers, "x-ratelimit-remaining") == Some(0) {
+                number(headers, "x-ratelimit-reset").unwrap_or(now + DEFAULT_WAIT)
             } else if status == StatusCode::TOO_MANY_REQUESTS {
                 now + DEFAULT_WAIT
             } else {

@@ -5,3 +5,4 @@ pub mod auth;
 pub mod backend;
 pub mod github;
 pub mod session;
+pub mod snapshot;

@@ -1,0 +1,29 @@
+[
+  {
+    "id": 9000000003,
+    "before": "1111111111111111111111111111111111111111",
+    "after": "f1f1f1",
+    "ref": "refs/heads/feature/dots",
+    "timestamp": "2026-12-28T09:30:00Z",
+    "activity_type": "push",
+    "actor": { "login": "octo", "avatar_url": "https://avatars.githubusercontent.com/u/1" }
+  },
+  {
+    "id": 9000000002,
+    "before": "2222222222222222222222222222222222222222",
+    "after": "a1a1a1",
+    "ref": "refs/heads/main",
+    "timestamp": "2026-12-28T09:00:00Z",
+    "activity_type": "pr_merge",
+    "actor": null
+  },
+  {
+    "id": 9000000001,
+    "before": "3333333333333333333333333333333333333333",
+    "after": "0000000000000000000000000000000000000000",
+    "ref": "refs/heads/gone",
+    "timestamp": "2026-12-28T08:00:00Z",
+    "activity_type": "branch_deletion",
+    "actor": { "login": "mona", "avatar_url": "https://avatars.githubusercontent.com/u/2" }
+  }
+]

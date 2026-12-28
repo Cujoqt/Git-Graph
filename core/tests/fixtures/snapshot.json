@@ -1,0 +1,172 @@
+{
+  "data": {
+    "rateLimit": { "cost": 4, "remaining": 4990, "resetAt": "2026-12-28T10:00:00Z" },
+    "repository": {
+      "defaultBranchRef": {
+        "name": "main",
+        "target": {
+          "history": {
+            "nodes": [
+              {
+                "oid": "a1a1a1",
+                "messageHeadline": "Merge the dots",
+                "messageBody": "A longer note.",
+                "committedDate": "2026-12-28T09:00:00Z",
+                "additions": 12,
+                "deletions": 3,
+                "changedFilesIfAvailable": 2,
+                "author": {
+                  "name": "The Octocat",
+                  "avatarUrl": "https://avatars.githubusercontent.com/u/1",
+                  "user": { "login": "octo" }
+                },
+                "parents": { "nodes": [{ "oid": "a0a0a0" }, { "oid": "c0c0c0" }] }
+              },
+              {
+                "oid": "a0a0a0",
+                "messageHeadline": "Start",
+                "messageBody": "",
+                "committedDate": "2026-12-27T09:00:00Z",
+                "additions": 1,
+                "deletions": 0,
+                "changedFilesIfAvailable": null,
+                "author": { "name": "Someone Offline", "avatarUrl": "https://avatars.githubusercontent.com/u/9", "user": null },
+                "parents": { "nodes": [] }
+              }
+            ]
+          }
+        }
+      },
+      "pullRequests": {
+        "nodes": [
+          {
+            "number": 7,
+            "title": "Add dots",
+            "body": "Dots, at last.",
+            "author": { "login": "mona", "avatarUrl": "https://avatars.githubusercontent.com/u/2" },
+            "headRefName": "feature/dots",
+            "headRepositoryOwner": { "login": "octo" },
+            "isCrossRepository": false,
+            "headRefOid": "f1f1f1",
+            "createdAt": "2026-12-27T12:00:00Z",
+            "commits": {
+              "totalCount": 14,
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "f0f0f0",
+                    "messageHeadline": "First dot",
+                    "messageBody": "",
+                    "committedDate": "2026-12-27T11:00:00Z",
+                    "additions": 4,
+                    "deletions": 0,
+                    "changedFilesIfAvailable": 1,
+                    "author": { "name": "Mona", "avatarUrl": null, "user": { "login": "mona" } },
+                    "parents": { "nodes": [{ "oid": "a0a0a0" }] }
+                  }
+                },
+                {
+                  "commit": {
+                    "oid": "f1f1f1",
+                    "messageHeadline": "Second dot",
+                    "messageBody": "",
+                    "committedDate": "2026-12-28T09:30:00Z",
+                    "additions": 6,
+                    "deletions": 2,
+                    "changedFilesIfAvailable": 1,
+                    "author": { "name": "Mona", "avatarUrl": null, "user": { "login": "mona" } },
+                    "parents": { "nodes": [{ "oid": "f0f0f0" }] }
+                  }
+                }
+              ]
+            },
+            "head": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "contexts": {
+                        "checkRunCount": 6,
+                        "checkRunCountsByState": [
+                          { "state": "SUCCESS", "count": 2 },
+                          { "state": "SKIPPED", "count": 1 },
+                          { "state": "FAILURE", "count": 1 },
+                          { "state": "TIMED_OUT", "count": 1 },
+                          { "state": "IN_PROGRESS", "count": 1 }
+                        ],
+                        "statusContextCount": 3,
+                        "statusContextCountsByState": [
+                          { "state": "SUCCESS", "count": 1 },
+                          { "state": "ERROR", "count": 1 },
+                          { "state": "PENDING", "count": 1 }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "files": { "nodes": [{ "path": "src/dots.ts", "additions": 10, "deletions": 2 }] },
+            "latestOpinionatedReviews": {
+              "nodes": [
+                { "state": "APPROVED", "submittedAt": "2026-12-28T09:50:00Z", "author": { "login": "hubot" } },
+                { "state": "CHANGES_REQUESTED", "submittedAt": "2026-12-28T09:40:00Z", "author": { "login": "octo" } }
+              ]
+            }
+          },
+          {
+            "number": 8,
+            "title": "From a fork",
+            "body": "",
+            "author": null,
+            "headRefName": "main",
+            "headRepositoryOwner": { "login": "someone" },
+            "isCrossRepository": true,
+            "headRefOid": "e1e1e1",
+            "createdAt": "2026-12-28T07:00:00Z",
+            "commits": {
+              "totalCount": 1,
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "e1e1e1",
+                    "messageHeadline": "Fork work",
+                    "messageBody": "",
+                    "committedDate": "2026-12-28T06:00:00Z",
+                    "additions": 1,
+                    "deletions": 1,
+                    "changedFilesIfAvailable": 1,
+                    "author": { "name": "Someone", "avatarUrl": null, "user": null },
+                    "parents": { "nodes": [{ "oid": "a0a0a0" }] }
+                  }
+                }
+              ]
+            },
+            "head": { "nodes": [{ "commit": { "statusCheckRollup": null } }] },
+            "files": null,
+            "latestOpinionatedReviews": null
+          }
+        ]
+      },
+      "b0": {
+        "target": {
+          "history": {
+            "nodes": [
+              {
+                "oid": "f1f1f1",
+                "messageHeadline": "Second dot",
+                "messageBody": "",
+                "committedDate": "2026-12-28T09:30:00Z",
+                "additions": 6,
+                "deletions": 2,
+                "changedFilesIfAvailable": 1,
+                "author": { "name": "Mona", "avatarUrl": null, "user": { "login": "mona" } },
+                "parents": { "nodes": [{ "oid": "f0f0f0" }] }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

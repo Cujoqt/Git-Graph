@@ -24,31 +24,67 @@ struct State {
 }
 
 pub struct Session {
+    inner: Arc<Inner>,
+    /// Held across load, refresh and save, as a refresh token works only once.
+    refreshing: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// What a refresh needs, shared with the task that runs it.
+struct Inner {
     ep: Endpoints,
     client_id: String,
     store: Arc<dyn TokenStore>,
-    /// Held across load, refresh and save, as a refresh token works only once.
-    refreshing: tokio::sync::Mutex<()>,
     /// Never held across an await, so signing in or out does not wait.
     state: Mutex<State>,
 }
 
 impl Session {
     pub fn new(ep: Endpoints, client_id: impl Into<String>, store: Arc<dyn TokenStore>) -> Self {
-        Self {
+        let inner = Inner {
             ep,
             client_id: client_id.into(),
             store,
-            refreshing: tokio::sync::Mutex::new(()),
             state: Mutex::default(),
+        };
+        Self {
+            inner: Arc::new(inner),
+            refreshing: Arc::default(),
         }
     }
 
     /// A usable access token, or `None` when signed out. `now` is in Unix
     /// seconds. On `RefreshFailed` the tokens are gone; after any other error
     /// they are kept and it is worth calling again.
+    ///
+    /// Dropping the future does not stop a refresh that has started: GitHub may
+    /// already have retired the old token, so the new pair must still be saved.
+    /// Needs a Tokio runtime.
     pub async fn token(&self, now: u64) -> Result<Option<String>, AuthError> {
-        let _refreshing = self.refreshing.lock().await;
+        let refreshing = self.refreshing.clone().lock_owned().await;
+        let inner = self.inner.clone();
+        let task = tokio::spawn(async move {
+            let _refreshing = refreshing;
+            inner.token(now).await
+        });
+        task.await
+            .unwrap_or_else(|_| Err(AuthError::Bad("the token task did not finish".into())))
+    }
+
+    /// An error means the store did not take the tokens: they are used until
+    /// the app quits, then lost.
+    pub fn sign_in(&self, t: &Tokens) -> Result<(), String> {
+        self.inner.replace(Some(t.clone()))
+    }
+
+    /// An error means the tokens are still stored: this session is signed out,
+    /// but the next start of the app would sign in with them again.
+    pub fn sign_out(&self) -> Result<(), String> {
+        self.inner.replace(None)
+    }
+}
+
+impl Inner {
+    async fn token(&self, now: u64) -> Result<Option<String>, AuthError> {
         loop {
             let (current, generation) = {
                 let mut state = self.state();
@@ -69,11 +105,12 @@ impl Session {
             }
             return match result {
                 Ok(new) => {
-                    self.write(&mut state, Some(new.clone()));
+                    // A failed write is kept in `state` and retried.
+                    let _ = self.write(&mut state, Some(new.clone()));
                     Ok(Some(new.access_token))
                 }
                 Err(AuthError::RefreshFailed) => {
-                    self.write(&mut state, None);
+                    let _ = self.write(&mut state, None);
                     Err(AuthError::RefreshFailed)
                 }
                 Err(other) => Err(other),
@@ -81,18 +118,10 @@ impl Session {
         }
     }
 
-    pub fn sign_in(&self, t: &Tokens) {
-        self.replace(Some(t.clone()));
-    }
-
-    pub fn sign_out(&self) {
-        self.replace(None);
-    }
-
-    fn replace(&self, tokens: Option<Tokens>) {
+    fn replace(&self, tokens: Option<Tokens>) -> Result<(), String> {
         let mut state = self.state();
         state.generation += 1;
-        self.write(&mut state, tokens);
+        self.write(&mut state, tokens)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -102,7 +131,7 @@ impl Session {
 
     fn current(&self, state: &mut State) -> Result<Option<Tokens>, AuthError> {
         if let Some(tokens) = state.unwritten.clone() {
-            self.write(state, tokens.clone());
+            let _ = self.write(state, tokens.clone());
             return Ok(tokens);
         }
         self.store
@@ -110,11 +139,12 @@ impl Session {
             .map_err(|why| AuthError::Bad(format!("keychain: {why}")))
     }
 
-    fn write(&self, state: &mut State, tokens: Option<Tokens>) {
+    fn write(&self, state: &mut State, tokens: Option<Tokens>) -> Result<(), String> {
         let written = match &tokens {
             Some(t) => self.store.save(t),
             None => self.store.clear(),
         };
         state.unwritten = written.is_err().then_some(tokens);
+        written
     }
 }

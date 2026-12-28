@@ -23,7 +23,7 @@ impl TokenStore for KeychainStore {
         match entry()?.get_password() {
             // An unreadable entry counts as signed out; signing in replaces it.
             Ok(json) => Ok(Tokens::from_secret_json(&json)),
-            Err(Error::NoEntry) => Ok(None),
+            Err(Error::NoEntry | Error::BadEncoding(_)) => Ok(None),
             Err(err) => Err(describe(err)),
         }
     }

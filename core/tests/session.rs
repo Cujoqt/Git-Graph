@@ -195,10 +195,10 @@ async fn unsaved_pair_is_used_and_saved_later() {
 async fn sign_in_and_out_update_the_store() {
     let server = server(0, new_pair_reply()).await;
     let (session, store) = session(&server, None);
-    session.sign_in(&pair("mine", NOW + 1000));
+    assert_eq!(session.sign_in(&pair("mine", NOW + 1000)), Ok(()));
     assert_eq!(store.access(), Some("mine_access".into()));
     assert_eq!(session.token(NOW).await, Ok(Some("mine_access".into())));
-    session.sign_out();
+    assert_eq!(session.sign_out(), Ok(()));
     assert_eq!(store.access(), None);
     assert_eq!(session.token(NOW).await, Ok(None));
 }
@@ -208,7 +208,10 @@ async fn sign_in_works_when_the_store_does_not() {
     let server = server(0, new_pair_reply()).await;
     let (session, store) = session(&server, None);
     store.fail_save.store(true, Ordering::SeqCst);
-    session.sign_in(&pair("mine", NOW + 1000));
+    assert_eq!(
+        session.sign_in(&pair("mine", NOW + 1000)),
+        Err("locked".into())
+    );
     assert_eq!(session.token(NOW).await, Ok(Some("mine_access".into())));
 }
 
@@ -217,7 +220,7 @@ async fn sign_out_holds_when_the_store_cannot_be_cleared() {
     let server = server(0, new_pair_reply()).await;
     let (session, store) = session(&server, Some(pair("old", NOW + 1000)));
     store.fail_clear.store(true, Ordering::SeqCst);
-    session.sign_out();
+    assert_eq!(session.sign_out(), Err("locked".into()));
     assert_eq!(session.token(NOW).await, Ok(None));
     store.fail_clear.store(false, Ordering::SeqCst);
     assert_eq!(session.token(NOW).await, Ok(None));
@@ -242,7 +245,7 @@ async fn during_refresh(
 
 #[tokio::test]
 async fn sign_out_during_a_refresh_stays_signed_out() {
-    let (token, store) = during_refresh(new_pair_reply(), Session::sign_out).await;
+    let (token, store) = during_refresh(new_pair_reply(), |s| s.sign_out().unwrap()).await;
     assert_eq!(token, Ok(None));
     assert_eq!(store.access(), None);
 }
@@ -250,7 +253,25 @@ async fn sign_out_during_a_refresh_stays_signed_out() {
 #[tokio::test]
 async fn sign_in_during_a_rejected_refresh_is_kept() {
     let reply = error_reply(200, json!({"error": "bad_refresh_token"}));
-    let (token, store) = during_refresh(reply, |s| s.sign_in(&pair("mine", NOW + 1000))).await;
+    let (token, store) =
+        during_refresh(reply, |s| s.sign_in(&pair("mine", NOW + 1000)).unwrap()).await;
     assert_eq!(token, Ok(Some("mine_access".into())));
     assert_eq!(store.access(), Some("mine_access".into()));
+}
+
+#[tokio::test]
+async fn a_dropped_caller_does_not_lose_the_new_pair() {
+    let server = server(1, new_pair_reply().set_delay(Duration::from_millis(300))).await;
+    let (session, store) = session(&server, expired());
+    tokio::select! {
+        _ = session.token(NOW) => panic!("answered before it was dropped"),
+        () = async {
+            while server.received_requests().await.unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        } => {}
+    }
+    // The next caller waits for the abandoned refresh and uses its result.
+    assert_eq!(session.token(NOW).await, Ok(Some("new_access".into())));
+    assert_eq!(store.access(), Some("new_access".into()));
 }

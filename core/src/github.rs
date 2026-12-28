@@ -126,6 +126,21 @@ struct GraphQlError {
     path: Option<Vec<serde_json::Value>>,
 }
 
+impl GraphQlError {
+    /// About all the pull requests or the default branch itself. Their absence
+    /// would read as there being none. An index in the path means that only one
+    /// item in a list is missing.
+    fn hides_a_whole_part(&self) -> bool {
+        matches!(
+            self.path.as_deref(),
+            Some([repository, part, rest @ ..])
+                if repository == "repository"
+                    && (part == "pullRequests" || part == "defaultBranchRef")
+                    && !rest.iter().any(serde_json::Value::is_number)
+        )
+    }
+}
+
 pub struct Github {
     ep: Endpoints,
     /// Kept so that polling reuses connections.
@@ -235,7 +250,7 @@ impl Github {
     }
 
     /// The `data` of a GraphQL query about one `repository`. Errors about
-    /// parts of the repository are ignored: those parts are `null` in `data`.
+    /// single items in it are ignored: those are `null` in `data`.
     pub(crate) async fn graphql<T: DeserializeOwned>(
         &self,
         token: &str,
@@ -316,7 +331,7 @@ fn graphql_error(
         };
         return Some(GithubError::RateLimited { reset_at });
     }
-    if usable {
+    if usable && !errors.iter().any(GraphQlError::hides_a_whole_part) {
         return None;
     }
     let gone = errors.iter().any(|e| {

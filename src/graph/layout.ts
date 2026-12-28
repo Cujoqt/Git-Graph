@@ -5,6 +5,7 @@ import type { PullRequest } from "../model/types";
 import { sameDay } from "../screens/time";
 
 export type Path = {
+  /** Prefixed by what the line is, as a branch can have any name. */
   key: string;
   d: string;
   color: string;
@@ -89,9 +90,11 @@ export function layout(
   const lastX = restUsed ? rest.x : rest.x - LANE_GAP;
 
   const paths: Path[] = [
-    { key: "past", d: `M${MAIN_X} ${TOP}V${nowTop}`, color: MUTED, width: 4, dash: "0 10", end: false },
-    { key: main.key, d: `M${MAIN_X} ${nowTop}V${bottom}`, color: main.color, ...FLOWING, end: true },
+    { key: "main:past", d: `M${MAIN_X} ${TOP}V${nowTop}`, color: MUTED, width: 4, dash: "0 10", end: false },
+    { key: "main:line", d: `M${MAIN_X} ${nowTop}V${bottom}`, color: main.color, ...FLOWING, end: true },
   ];
+  // An empty repository has no history to draw.
+  if (rows.length === 0 && pulls.length === 0) paths.length = 0;
   const nodes: Node[] = [
     { key: main.key, kind: "now", x: MAIN_X, y: nowTop, color: main.color },
   ];
@@ -112,15 +115,15 @@ export function layout(
 
     const started = rows.findIndex((r) => r.branch === key && r.action === "Started");
     if (started < 0) {
-      paths.push({ key, d: `${head}V${bottom}`, color, ...style, end: true });
+      paths.push({ key: `lane:${key}`, d: `${head}V${bottom}`, color, ...style, end: true });
       continue;
     }
     // Back to main in the gap under the row that says it was started.
     const turn = rowTops[started] + ROW_HEIGHT + 4;
     paths.push(
-      { key, d: `${head}V${turn - 10}`, color, ...style, end: false },
+      { key: `lane:${key}`, d: `${head}V${turn - 10}`, color, ...style, end: false },
       {
-        key: `${key}-start`,
+        key: `start:${key}`,
         d: `M${x} ${turn - 10}Q${x} ${turn} ${x - 10} ${turn}H${MAIN_X}`,
         color,
         ...JOINING,
@@ -132,9 +135,9 @@ export function layout(
   if (folded.length > 0) {
     const asked = pullKeys.flatMap((key, i) => (folded.includes(key) ? [i] : []));
     const head = asked.length > 0 ? leave(asked[0], rest.x) : `M${rest.x} ${nowTop}`;
-    paths.push({ key: "more", d: `${head}V${bottom}`, color: MUTED, ...WAITING, end: true });
+    paths.push({ key: "more:line", d: `${head}V${bottom}`, color: MUTED, ...WAITING, end: true });
     for (const i of asked.slice(1)) {
-      paths.push({ key: `more-${i}`, d: leave(i, rest.x), color: MUTED, ...WAITING, end: false });
+      paths.push({ key: `more:${i}`, d: leave(i, rest.x), color: MUTED, ...WAITING, end: false });
     }
   }
 

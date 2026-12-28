@@ -38,22 +38,31 @@ export function clock(at: number): string {
     .trim();
 }
 
+const sameYear = (a: number, b: number) =>
+  new Date(a * 1000).getFullYear() === new Date(b * 1000).getFullYear();
+
 const midnight = (at: number) => new Date(at * 1000).setHours(0, 0, 0, 0);
 
 export const sameDay = (a: number, b: number) => midnight(a) === midnight(b);
 
-/** "Yesterday, Sunday 27 December". */
+/** "Yesterday, Sunday 27 December", with the year when it is not this one. */
 export function dayName(at: number, now: number): string {
   const day = new Intl.DateTimeFormat(undefined, {
     weekday: "long",
     day: "numeric",
     month: "long",
+    year: sameYear(at, now) ? undefined : "numeric",
   }).format(at * 1000);
   // Rounded, as the day the clocks change is not 24 hours long.
   const days = Math.round((midnight(now) - midnight(at)) / 86_400_000);
   return days === 1 ? `Yesterday, ${day}` : day;
 }
 
-/** "27 Dec". */
-export const shortDay = (at: number) =>
-  new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(at * 1000);
+/** "27 Dec", or "12/2025" in another year, as the graph has no room for more. */
+export const shortDay = (at: number, now: number) =>
+  new Intl.DateTimeFormat(
+    undefined,
+    sameYear(at, now)
+      ? { day: "numeric", month: "short" }
+      : { month: "numeric", year: "numeric" },
+  ).format(at * 1000);

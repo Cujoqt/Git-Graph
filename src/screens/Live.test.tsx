@@ -387,3 +387,54 @@ test("scrolling back past the present offers a way to it", async () => {
   expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
   vi.unstubAllGlobals();
 });
+
+test("pull requests keep their places, newest first, whichever was updated last", async () => {
+  const first = pull({ number: 1, title: "Oldest", createdAt: at(9000) });
+  const second = pull({ number: 2, title: "Twin", createdAt: at(5000) });
+  const third = pull({ number: 3, title: "Other twin", createdAt: at(5000) });
+  await show();
+  sendSnapshot(snapshot({ pulls: [first, second, third] }));
+  const items = () => [...document.querySelectorAll<HTMLElement>(".pull")];
+  const before = items();
+  const tops = before.map((li) => li.style.top);
+  expect(before.map((li) => li.querySelector(".title")!.textContent)).toEqual([
+    "Other twin",
+    "Twin",
+    "Oldest",
+  ]);
+  const moved: Node[] = [];
+  const watcher = new MutationObserver(() => {});
+  watcher.observe(before[0].parentElement!, { childList: true });
+  sendSnapshot(snapshot({ pulls: [third, second, first] }));
+  for (const change of watcher.takeRecords()) moved.push(...change.addedNodes);
+  expect(moved).toEqual([]);
+  expect(items()).toEqual(before);
+  expect(items().map((li) => li.style.top)).toEqual(tops);
+});
+
+test("a failed sign-out does not take over the watch's Try again", async () => {
+  vi.mocked(bridge.watch).mockRejectedValueOnce("failed");
+  vi.mocked(bridge.signOut).mockRejectedValue(new Error("no answer"));
+  await show();
+  await click("Sign out");
+  expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([
+    "Something went wrong talking to GitHub.",
+    "Could not sign out. Try again.",
+  ]);
+  await click("Try again");
+  expect(bridge.watch).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("alert").textContent).toBe("Could not sign out. Try again.");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("going offline is announced from an element that was already there", async () => {
+  await show();
+  const live = screen.getByRole("status");
+  expect(live.textContent).toBe("");
+  sendStatus(status({ error: "offline" }));
+  expect(screen.getByRole("status")).toBe(live);
+  expect(live.textContent).toBe("Offline.");
+  sendStatus(status());
+  expect(screen.getByRole("status")).toBe(live);
+  expect(live.textContent).toBe("");
+});

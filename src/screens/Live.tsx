@@ -22,7 +22,8 @@ export default function Live({ repo, onLeave, onSignedOut }: Props) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [status, setStatus] = useState<bridge.SyncStatus | null>(null);
   const [problem, setProblem] = useState<string>();
-  const [stuck, setStuck] = useState(false);
+  /** Why the watch could not start. */
+  const [stuck, setStuck] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
   // The watch must not restart because the parent passed new functions.
@@ -53,9 +54,7 @@ export default function Live({ repo, onLeave, onSignedOut }: Props) {
     Promise.all(listeners)
       .then(() => (here ? bridge.watch(owner, name) : undefined))
       .catch((failure) => {
-        if (!here) return;
-        setProblem(describe(failure));
-        setStuck(true);
+        if (here) setStuck(describe(failure));
       });
     return () => {
       here = false;
@@ -114,20 +113,22 @@ export default function Live({ repo, onLeave, onSignedOut }: Props) {
           </button>
         </div>
       </header>
-      {problem && (
+      {stuck && (
         <p className="problem">
-          <span role="alert">{problem}</span>{" "}
-          {stuck && (
-            <button
-              onClick={() => {
-                setProblem(undefined);
-                setStuck(false);
-                setAttempt((n) => n + 1);
-              }}
-            >
-              Try again
-            </button>
-          )}
+          <span role="alert">{stuck}</span>{" "}
+          <button
+            onClick={() => {
+              setStuck(undefined);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        </p>
+      )}
+      {problem && (
+        <p className="problem" role="alert">
+          {problem}
         </p>
       )}
       {snapshot && <Picture snapshot={snapshot} onReview={review} />}
@@ -147,15 +148,20 @@ function Freshness({ status, loadedAt }: FreshnessProps) {
       ? "Offline."
       : status?.error === "rateLimited"
         ? "GitHub asked the app to slow down."
-        : null;
-  if (!trouble) {
-    return <span className="muted">{age === null ? "Loading the graph…" : `Updated ${age}`}</span>;
-  }
+        : "";
+  const words = trouble
+    ? age === null
+      ? " Nothing loaded yet"
+      : ` Last updated ${age}`
+    : age === null
+      ? "Loading the graph…"
+      : `Updated ${age}`;
   return (
     <span className="muted">
-      {/* Only this part is announced: the age changes all the time. */}
-      <span role="status">{trouble}</span>{" "}
-      {age === null ? "Nothing loaded yet" : `Last updated ${age}`}
+      {/* Only this part is announced, as the age changes all the time. It is
+          always here, since a new element may not be announced. */}
+      <span role="status">{trouble}</span>
+      {words}
     </span>
   );
 }
@@ -188,6 +194,14 @@ function Picture({ snapshot, onReview }: PictureProps) {
     [snapshot, now, repository],
   );
   const rows = useMemo(() => buildRows(snapshot), [snapshot]);
+  // They come by latest update, which would move them about under the pointer.
+  const pulls = useMemo(
+    () =>
+      [...snapshot.pulls].sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.number - a.number,
+      ),
+    [snapshot],
+  );
   useEffect(() => {
     laneColours.set(repository, new Map(lanes.lanes.map((lane) => [lane.key, lane.color])));
   }, [lanes, repository]);
@@ -196,10 +210,10 @@ function Picture({ snapshot, onReview }: PictureProps) {
     <Graph
       lanes={lanes}
       rows={rows}
-      pulls={snapshot.pulls}
+      pulls={pulls}
       now={now}
       fromCommits={snapshot.activity.length === 0}
-      empty={rows.length === 0 && snapshot.pulls.length === 0}
+      empty={rows.length === 0 && pulls.length === 0}
       onReview={onReview}
     />
   );

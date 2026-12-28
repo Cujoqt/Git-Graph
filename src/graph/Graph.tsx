@@ -8,6 +8,7 @@ import { layout, type Node } from "./layout";
 type Props = {
   lanes: ReturnType<typeof buildLanes>;
   rows: Row[];
+  /** In an order that holds still: moving one replays its entrance. */
   pulls: PullRequest[];
   /** Unix seconds. */
   now: number;
@@ -130,7 +131,7 @@ export default function Graph({ lanes, rows, pulls, now, fromCommits, empty, onR
           <span className="now-time">{clock(now)}</span>
 
           {days.map(({ at, top }) => (
-            <h3 key={dayName(at, now)} style={{ top }}>
+            <h3 key={at} style={{ top }}>
               {dayName(at, now)}
             </h3>
           ))}
@@ -217,8 +218,8 @@ function Pull({ pull, top, index, color, now, onReview }: PullProps) {
   const created = Date.parse(pull.createdAt) / 1000;
   return (
     <li className="pull" style={{ top, animationDelay: `${index * 0.12}s` }}>
-      <time dateTime={pull.createdAt}>
-        {sameDay(created, now) ? clock(created) : shortDay(created)}
+      <time dateTime={pull.createdAt} title={dayName(created, now)}>
+        {sameDay(created, now) ? clock(created) : shortDay(created, now)}
       </time>
       <Avatar who={pull.author} url={pull.avatarUrl} style={{ background: color, color: "#fff" }} />
       <div className="words">

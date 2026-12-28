@@ -54,10 +54,10 @@ test("a waiting lane leaves main at its pull request, drawn thin and dashed", ()
   const node = l.nodes.find((n) => n.kind === "pull")!;
   expect(node).toMatchObject({ x: 104, y: l.pullTops[0] + 24, color: "#a" });
   expect(node.y).toBeLessThan(l.nowTop);
-  const a = l.paths.find((p) => p.key === "a")!;
+  const a = l.paths.find((p) => p.key === "lane:a")!;
   expect(a).toMatchObject({ width: 4, dash: "0 11" });
   expect(a.d.startsWith(`M104 ${node.y}`)).toBe(true);
-  expect(l.paths.find((p) => p.key === "b")).toMatchObject({
+  expect(l.paths.find((p) => p.key === "lane:b")).toMatchObject({
     width: 6,
     dash: "0 7",
     d: expect.stringMatching(`^M164 ${l.nowTop}V`),
@@ -69,14 +69,14 @@ test("a waiting lane leaves main at its pull request, drawn thin and dashed", ()
 test("a fork's branch called main keeps off our main", () => {
   const fork = pull("main", { fromFork: true, headOwner: "mona" });
   const l = layout(lanes(["mona:main"], [], ["mona:main"]), [], [fork], NOW);
-  expect(l.paths.find((p) => p.key === "mona:main")?.d).toContain("134");
+  expect(l.paths.find((p) => p.key === "lane:mona:main")?.d).toContain("134");
 });
 
 test("folded branches share one more lane, and unknown branches get no line", () => {
   const rows = [row("g"), row("deleted")];
   const folded = layout(lanes(["a"], ["g", "h"]), rows, [pull("g"), pull("h")], NOW);
   expect(xs(folded, "row")).toEqual([164, 164]);
-  const more = folded.paths.filter((p) => p.key.startsWith("more"));
+  const more = folded.paths.filter((p) => p.key.startsWith("more:"));
   // The second pull request only joins the lane that the first one drew.
   expect(more).toHaveLength(2);
   expect(more.filter((p) => p.end)).toHaveLength(1);
@@ -89,9 +89,9 @@ test("folded branches share one more lane, and unknown branches get no line", ()
 test("a lane ends where its branch was started", () => {
   const rows = [row("a"), row("a", { action: "Started", at: NOW - 90 })];
   const l = layout(lanes(["a", "b"]), rows, [], NOW);
-  expect(l.paths.find((p) => p.key === "a")?.end).toBe(false);
-  expect(l.paths.find((p) => p.key === "b")?.end).toBe(true);
-  expect(l.paths.find((p) => p.key === "a-start")?.d).toMatch(/H104$/);
+  expect(l.paths.find((p) => p.key === "lane:a")?.end).toBe(false);
+  expect(l.paths.find((p) => p.key === "lane:b")?.end).toBe(true);
+  expect(l.paths.find((p) => p.key === "start:a")?.d).toMatch(/H104$/);
 });
 
 test("text stays clear of the last lane", () => {
@@ -109,4 +109,16 @@ test("each earlier day gets a heading above its first row", () => {
   expect(l.days[0].top).toBeGreaterThan(l.rowTops[0] + 48);
   expect(l.days[0].top).toBeLessThan(l.rowTops[1]);
   expect(l.rowTops[2] - l.rowTops[1]).toBe(56);
+});
+
+test("no two lines share a key, whatever the branches are called", () => {
+  const names = ["past", "more", "a", "a-start"];
+  const rows = [row("a", { action: "Started" })];
+  const l = layout(lanes(names, ["g", "more-1"]), rows, [pull("g"), pull("more-1")], NOW);
+  const keys = l.paths.map((p) => p.key);
+  expect(new Set(keys).size).toBe(keys.length);
+});
+
+test("an empty repository has no main line", () => {
+  expect(layout(lanes([]), [], [], NOW).paths).toEqual([]);
 });

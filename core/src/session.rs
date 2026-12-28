@@ -1,0 +1,120 @@
+//! Keeps the signed-in user's tokens fresh.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::auth::{AuthError, Endpoints, Tokens, refresh};
+
+/// Refresh this long before the access token expires.
+const EARLY_SECS: u64 = 5 * 60;
+
+/// Where the tokens are kept. Error strings must not contain a token.
+pub trait TokenStore: Send + Sync {
+    fn load(&self) -> Result<Option<Tokens>, String>;
+    fn save(&self, t: &Tokens) -> Result<(), String>;
+    fn clear(&self) -> Result<(), String>;
+}
+
+#[derive(Default)]
+struct State {
+    /// Set when the store refused a write: what it should hold, `Some(None)`
+    /// meaning nothing. It wins over the store until a write succeeds.
+    unwritten: Option<Option<Tokens>>,
+    /// Counts sign-ins and sign-outs, so a refresh can tell it was overtaken.
+    generation: u64,
+}
+
+pub struct Session {
+    ep: Endpoints,
+    client_id: String,
+    store: Arc<dyn TokenStore>,
+    /// Held across load, refresh and save, as a refresh token works only once.
+    refreshing: tokio::sync::Mutex<()>,
+    /// Never held across an await, so signing in or out does not wait.
+    state: Mutex<State>,
+}
+
+impl Session {
+    pub fn new(ep: Endpoints, client_id: impl Into<String>, store: Arc<dyn TokenStore>) -> Self {
+        Self {
+            ep,
+            client_id: client_id.into(),
+            store,
+            refreshing: tokio::sync::Mutex::new(()),
+            state: Mutex::default(),
+        }
+    }
+
+    /// A usable access token, or `None` when signed out. `now` is in Unix
+    /// seconds. On `RefreshFailed` the tokens are gone; after any other error
+    /// they are kept and it is worth calling again.
+    pub async fn token(&self, now: u64) -> Result<Option<String>, AuthError> {
+        let _refreshing = self.refreshing.lock().await;
+        loop {
+            let (current, generation) = {
+                let mut state = self.state();
+                (self.current(&mut state)?, state.generation)
+            };
+            let Some(current) = current else {
+                return Ok(None);
+            };
+            if current.expires_at > now.saturating_add(EARLY_SECS) {
+                return Ok(Some(current.access_token));
+            }
+
+            let result = refresh(&self.ep, &self.client_id, &current.refresh_token, now).await;
+            let mut state = self.state();
+            if state.generation != generation {
+                // Signed in or out meanwhile; the answer is about old tokens.
+                continue;
+            }
+            return match result {
+                Ok(new) => {
+                    self.write(&mut state, Some(new.clone()));
+                    Ok(Some(new.access_token))
+                }
+                Err(AuthError::RefreshFailed) => {
+                    self.write(&mut state, None);
+                    Err(AuthError::RefreshFailed)
+                }
+                Err(other) => Err(other),
+            };
+        }
+    }
+
+    pub fn sign_in(&self, t: &Tokens) {
+        self.replace(Some(t.clone()));
+    }
+
+    pub fn sign_out(&self) {
+        self.replace(None);
+    }
+
+    fn replace(&self, tokens: Option<Tokens>) {
+        let mut state = self.state();
+        state.generation += 1;
+        self.write(&mut state, tokens);
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        // Every update is a single assignment, so a poisoned state is sound.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn current(&self, state: &mut State) -> Result<Option<Tokens>, AuthError> {
+        if let Some(tokens) = state.unwritten.clone() {
+            self.write(state, tokens.clone());
+            return Ok(tokens);
+        }
+        self.store
+            .load()
+            .map_err(|why| AuthError::Bad(format!("keychain: {why}")))
+    }
+
+    fn write(&self, state: &mut State, tokens: Option<Tokens>) {
+        let written = match &tokens {
+            Some(t) => self.store.save(t),
+            None => self.store.clear(),
+        };
+        state.unwritten = written.is_err().then_some(tokens);
+    }
+}

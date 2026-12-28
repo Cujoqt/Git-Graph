@@ -2,3 +2,4 @@
 //! can be built and tested on any machine.
 
 pub mod auth;
+pub mod session;

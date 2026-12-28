@@ -254,3 +254,19 @@ async fn redirects_are_not_followed() {
     let result = refresh(&endpoints(&server), "cid", "ghr_old", 0).await;
     assert!(matches!(result, Err(AuthError::Bad(_))));
 }
+
+#[test]
+fn secret_json_round_trips() {
+    let t = Tokens {
+        access_token: "ghu_a".into(),
+        refresh_token: "ghr_b".into(),
+        expires_at: 7,
+    };
+    let back = Tokens::from_secret_json(&t.to_secret_json()).unwrap();
+    assert_eq!(back.access_token, "ghu_a");
+    assert_eq!(back.refresh_token, "ghr_b");
+    assert_eq!(back.expires_at, 7);
+    for junk in ["", "{}", r#"{"access_token":"ghu_a"}"#] {
+        assert!(Tokens::from_secret_json(junk).is_none(), "{junk}");
+    }
+}

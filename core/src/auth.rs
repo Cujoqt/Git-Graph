@@ -5,7 +5,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
@@ -47,12 +47,44 @@ impl fmt::Debug for DeviceCode {
     }
 }
 
+/// Not `Serialize`, so it cannot be returned to the web view by accident.
 #[derive(Clone)]
 pub struct Tokens {
     pub access_token: String,
     pub refresh_token: String,
     /// Unix seconds.
     pub expires_at: u64,
+}
+
+/// The keychain's form of [`Tokens`].
+#[derive(Serialize, Deserialize)]
+struct SecretTokens {
+    access_token: String,
+    refresh_token: String,
+    expires_at: u64,
+}
+
+impl Tokens {
+    /// Holds both tokens in the clear: for the system keychain only.
+    pub fn to_secret_json(&self) -> String {
+        let secret = SecretTokens {
+            access_token: self.access_token.clone(),
+            refresh_token: self.refresh_token.clone(),
+            expires_at: self.expires_at,
+        };
+        serde_json::to_string(&secret).expect("strings and a number always serialise")
+    }
+
+    /// `None` if `json` is not what [`Self::to_secret_json`] writes. The parser's
+    /// message is dropped because it can quote a token.
+    pub fn from_secret_json(json: &str) -> Option<Self> {
+        let secret: SecretTokens = serde_json::from_str(json).ok()?;
+        Some(Self {
+            access_token: secret.access_token,
+            refresh_token: secret.refresh_token,
+            expires_at: secret.expires_at,
+        })
+    }
 }
 
 impl fmt::Debug for Tokens {

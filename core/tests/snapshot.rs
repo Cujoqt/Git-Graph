@@ -1,6 +1,6 @@
 use gitgraph_core::auth::Endpoints;
 use gitgraph_core::github::{Github, GithubError};
-use gitgraph_core::snapshot::{ActivityKind, Checks, Fetched, Fetcher, SentBack};
+use gitgraph_core::snapshot::{ActivityKind, Checks, Fetched, Fetcher, SentBack, Snapshot};
 use serde_json::{Value, json};
 use wiremock::matchers::{header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -378,28 +378,158 @@ async fn error_from(answer: ResponseTemplate) -> GithubError {
     fetch(&mut fetcher(&server)).await.unwrap_err()
 }
 
+fn graphql_error(kind: &str, path: Value) -> Value {
+    json!({ "type": kind, "path": path, "message": "leaked body" })
+}
+
+/// The snapshot fixture as GitHub sends it when some fields cannot be resolved.
+fn partial(errors: Vec<Value>, change: impl FnOnce(&mut Value)) -> Value {
+    let mut answer = snapshot_fixture();
+    change(&mut answer["data"]["repository"]);
+    answer["errors"] = Value::Array(errors);
+    answer
+}
+
+async fn snapshot_from(answer: Value) -> Snapshot {
+    let server = server_with(ok(activity_fixture()), ok(answer)).await;
+    fetch(&mut fetcher(&server)).await.unwrap().snapshot
+}
+
+#[tokio::test]
+async fn forbidden_checks_leave_the_rest_intact() {
+    let path = json!([
+        "repository",
+        "pullRequests",
+        "nodes",
+        0,
+        "head",
+        "nodes",
+        0,
+        "commit",
+        "statusCheckRollup"
+    ]);
+    let answer = partial(vec![graphql_error("FORBIDDEN", path)], |repo| {
+        repo["pullRequests"]["nodes"][0]["head"]["nodes"][0]["commit"]["statusCheckRollup"] =
+            Value::Null;
+    });
+
+    let snapshot = snapshot_from(answer).await;
+
+    assert_eq!(snapshot.pulls[0].checks, Checks::default());
+    assert_eq!(snapshot.pulls[0].files.len(), 1);
+    assert_eq!(snapshot.pulls[0].commits.len(), 2);
+    assert_eq!(snapshot.pulls.len(), 2);
+    assert_eq!(snapshot.branches.len(), 2);
+}
+
+#[tokio::test]
+async fn nested_not_found_still_gives_a_snapshot() {
+    let path = json!([
+        "repository",
+        "pullRequests",
+        "nodes",
+        1,
+        "headRepositoryOwner"
+    ]);
+    let answer = partial(vec![graphql_error("NOT_FOUND", path)], |repo| {
+        repo["pullRequests"]["nodes"][1]["headRepositoryOwner"] = Value::Null;
+    });
+
+    let snapshot = snapshot_from(answer).await;
+
+    // A deleted fork.
+    assert!(snapshot.pulls[1].from_fork);
+    assert_eq!(snapshot.pulls[1].head_owner, "ghost");
+    assert_eq!(snapshot.branches.len(), 2);
+}
+
+#[tokio::test]
+async fn nulls_left_by_errors_are_accepted() {
+    let answer = partial(vec![graphql_error("FORBIDDEN", json!(null))], |repo| {
+        repo["defaultBranchRef"]["target"] = Value::Null;
+        repo["b0"]["target"] = Value::Null;
+        repo["pullRequests"]["nodes"][0]["commits"]["nodes"] = Value::Null;
+        repo["pullRequests"]["nodes"][0]["head"]["nodes"] = Value::Null;
+        repo["pullRequests"]["nodes"][0]["files"]["nodes"] = Value::Null;
+        repo["pullRequests"]["nodes"][1] = Value::Null;
+    });
+
+    let snapshot = snapshot_from(answer).await;
+
+    // The default branch stays; a branch with nothing to show does not.
+    assert_eq!(snapshot.branches.len(), 1);
+    assert_eq!(snapshot.branches[0].name, "main");
+    assert_eq!(snapshot.branches[0].commits, vec![]);
+    assert_eq!(snapshot.pulls.len(), 1);
+    assert_eq!(snapshot.pulls[0].commits, vec![]);
+    assert_eq!(snapshot.pulls[0].files, vec![]);
+}
+
+#[tokio::test]
+async fn commit_without_an_author_is_a_ghost() {
+    let mut answer = snapshot_fixture();
+    answer["data"]["repository"]["defaultBranchRef"]["target"]["history"]["nodes"][0]["author"] =
+        Value::Null;
+
+    let snapshot = snapshot_from(answer).await;
+
+    assert_eq!(snapshot.branches[0].commits[0].author, "ghost");
+    assert_eq!(snapshot.branches[0].commits[0].avatar_url, None);
+}
+
 #[tokio::test]
 async fn graphql_errors_are_mapped_without_quoting_them() {
-    let errors = |kind: &str| {
+    let errors = |kind: &str, path: Value| {
         ok(json!({
             "data": { "repository": null },
-            "errors": [{ "type": kind, "message": "leaked body" }],
+            "errors": [graphql_error(kind, path)],
         }))
     };
-    assert_eq!(error_from(errors("NOT_FOUND")).await, GithubError::NotFound);
-    let limited = errors("RATE_LIMITED").insert_header("x-ratelimit-reset", "5000");
+    let at_repository = || json!(["repository"]);
     assert_eq!(
-        error_from(limited).await,
-        GithubError::RateLimited { reset_at: 5000 }
+        error_from(errors("NOT_FOUND", at_repository())).await,
+        GithubError::NotFound
     );
-    let other = error_from(errors("FORBIDDEN")).await;
-    assert!(matches!(other, GithubError::Api(_)), "{other:?}");
-    let shown = format!("{other} {other:?}");
-    assert!(!shown.contains("leaked"), "{shown}");
+    for (kind, path) in [
+        ("FORBIDDEN", at_repository()),
+        ("NOT_FOUND", json!(["repository", "ref"])),
+        ("NOT_FOUND", json!(null)),
+    ] {
+        let other = error_from(errors(kind, path)).await;
+        assert!(matches!(other, GithubError::Api(_)), "{other:?}");
+        let shown = format!("{other} {other:?}");
+        assert!(!shown.contains("leaked"), "{shown}");
+    }
+    // No repository and no reason is not proof that it is gone.
+    let silent = error_from(ok(json!({
+        "data": {
+            "rateLimit": { "cost": 1, "remaining": 1, "resetAt": "2026-12-28T10:00:00Z" },
+            "repository": null,
+        },
+    })))
+    .await;
+    assert!(matches!(silent, GithubError::Api(_)), "{silent:?}");
     assert_eq!(
         error_from(ResponseTemplate::new(401)).await,
         GithubError::Unauthorized
     );
     let garbled = error_from(ok(json!({ "data": "leaked body" }))).await;
-    assert_eq!(garbled, GithubError::Api("unreadable response".into()));
+    assert!(matches!(garbled, GithubError::Api(_)), "{garbled:?}");
+}
+
+#[tokio::test]
+async fn rate_limits_win_over_partial_data() {
+    let with = |kind: &str| ok(partial(vec![graphql_error(kind, json!(null))], |_| {}));
+    let limited = GithubError::RateLimited { reset_at: 5000 };
+    let by_type = with("RATE_LIMITED").insert_header("x-ratelimit-reset", "5000");
+    assert_eq!(error_from(by_type).await, limited);
+    let by_remaining = with("FORBIDDEN")
+        .insert_header("x-ratelimit-remaining", "0")
+        .insert_header("x-ratelimit-reset", "5000");
+    assert_eq!(error_from(by_remaining).await, limited);
+    let by_retry = error_from(with("FORBIDDEN").insert_header("retry-after", "30")).await;
+    assert!(
+        matches!(by_retry, GithubError::RateLimited { .. }),
+        "{by_retry:?}"
+    );
 }

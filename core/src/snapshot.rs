@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::github::{Conditional, Github, GithubError};
+use crate::github::{Conditional, Github, GithubError, query_failed};
 
 /// Branch histories asked for besides the default branch's.
 const MAX_BRANCHES: usize = 6;
@@ -192,7 +192,8 @@ impl Fetcher {
             .github
             .graphql(token, &request(owner, name, &candidates))
             .await?;
-        let repo = data.repository.ok_or(GithubError::NotFound)?;
+        // GitHub says why in `errors` when a repository is gone.
+        let repo = data.repository.ok_or_else(query_failed)?;
         let limit = data.rate_limit;
         let reset_at = unix_time(&limit.reset_at)
             .ok_or_else(|| GithubError::Api("unreadable response".into()))?;
@@ -210,6 +211,7 @@ impl Fetcher {
             for (i, branch) in candidates.into_iter().enumerate() {
                 // `None` if the branch has gone since the activity was listed.
                 if let Some(Some(found)) = refs.remove(&format!("b{i}"))
+                    && found.target.is_some()
                     && branch != default_branch
                 {
                     branches.push(Branch {
@@ -447,12 +449,13 @@ struct Repository {
 
 #[derive(Deserialize)]
 struct Nodes<T> {
-    nodes: Vec<Option<T>>,
+    /// `None`, or `None` entries, where GitHub could not resolve them.
+    nodes: Option<Vec<Option<T>>>,
 }
 
 impl<T> Nodes<T> {
     fn items(self) -> impl DoubleEndedIterator<Item = T> {
-        self.nodes.into_iter().flatten()
+        self.nodes.into_iter().flatten().flatten()
     }
 }
 
@@ -460,7 +463,7 @@ impl<T> Nodes<T> {
 struct Ref {
     /// Asked for on the default branch only.
     name: Option<String>,
-    target: Target,
+    target: Option<Target>,
 }
 
 #[derive(Deserialize)]
@@ -470,7 +473,11 @@ struct Target {
 
 impl Ref {
     fn commits(self) -> Vec<Commit> {
-        self.target.history.items().map(Commit::from).collect()
+        self.target
+            .into_iter()
+            .flat_map(|target| target.history.items())
+            .map(Commit::from)
+            .collect()
     }
 }
 
@@ -560,7 +567,7 @@ struct Author {
 #[serde(rename_all = "camelCase")]
 struct PullCommits {
     total_count: u32,
-    nodes: Vec<Option<PullCommit<ApiCommit>>>,
+    nodes: Option<Vec<Option<PullCommit<ApiCommit>>>>,
 }
 
 #[derive(Deserialize)]
@@ -674,6 +681,7 @@ impl ApiPull {
                 .commits
                 .nodes
                 .into_iter()
+                .flatten()
                 .flatten()
                 .rev()
                 .map(|c| Commit::from(c.commit))

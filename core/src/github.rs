@@ -122,6 +122,8 @@ struct GraphQl {
 struct GraphQlError {
     #[serde(rename = "type")]
     kind: Option<String>,
+    /// Where in the answer the error happened.
+    path: Option<Vec<serde_json::Value>>,
 }
 
 pub struct Github {
@@ -232,7 +234,8 @@ impl Github {
         Ok(Conditional::Fresh { etag, value })
     }
 
-    /// The `data` of a GraphQL query. Any error in the answer fails it all.
+    /// The `data` of a GraphQL query about one `repository`. Errors about
+    /// parts of the repository are ignored: those parts are `null` in `data`.
     pub(crate) async fn graphql<T: DeserializeOwned>(
         &self,
         token: &str,
@@ -253,7 +256,11 @@ impl Github {
         let headers = response.headers().clone();
         let answer: GraphQl = read(response).await?;
         if !answer.errors.is_empty() {
-            return Err(graphql_error(&answer.errors, &headers, unix_now()));
+            let repository = answer.data.as_ref().and_then(|d| d.get("repository"));
+            let usable = repository.is_some_and(|r| !r.is_null());
+            if let Some(error) = graphql_error(&answer.errors, usable, &headers, unix_now()) {
+                return Err(error);
+            }
         }
         answer
             .data
@@ -287,20 +294,43 @@ fn unreadable() -> GithubError {
     GithubError::Api("unreadable response".into())
 }
 
-fn graphql_error(errors: &[GraphQlError], headers: &HeaderMap, now: u64) -> GithubError {
-    let is = |kind: &str| errors.iter().any(|e| e.kind.as_deref() == Some(kind));
-    if is("RATE_LIMITED") || is("RATE_LIMIT") {
-        let reset_at = if let Some(wait) = number(headers, "retry-after") {
-            now.saturating_add(wait)
-        } else {
-            number(headers, "x-ratelimit-reset").unwrap_or(now + DEFAULT_WAIT)
+/// Why an answer with `errors` cannot be used, or `None` if it can. `usable`
+/// says whether it holds the repository.
+fn graphql_error(
+    errors: &[GraphQlError],
+    usable: bool,
+    headers: &HeaderMap,
+    now: u64,
+) -> Option<GithubError> {
+    let is = |e: &GraphQlError, kind: &str| e.kind.as_deref() == Some(kind);
+    let wait = number(headers, "retry-after");
+    let limited = wait.is_some()
+        || number(headers, "x-ratelimit-remaining") == Some(0)
+        || errors
+            .iter()
+            .any(|e| is(e, "RATE_LIMITED") || is(e, "RATE_LIMIT"));
+    if limited {
+        let reset_at = match wait {
+            Some(wait) => now.saturating_add(wait),
+            None => number(headers, "x-ratelimit-reset").unwrap_or(now + DEFAULT_WAIT),
         };
-        GithubError::RateLimited { reset_at }
-    } else if is("NOT_FOUND") {
+        return Some(GithubError::RateLimited { reset_at });
+    }
+    if usable {
+        return None;
+    }
+    let gone = errors.iter().any(|e| {
+        is(e, "NOT_FOUND") && matches!(e.path.as_deref(), Some([field]) if field == "repository")
+    });
+    Some(if gone {
         GithubError::NotFound
     } else {
-        GithubError::Api("GraphQL query failed".into())
-    }
+        query_failed()
+    })
+}
+
+pub(crate) fn query_failed() -> GithubError {
+    GithubError::Api("GraphQL query failed".into())
 }
 
 fn number(headers: &HeaderMap, name: &str) -> Option<u64> {

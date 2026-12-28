@@ -123,6 +123,13 @@ button.primary {
   padding: 56px 24px;
 }
 
+.repos header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .repos input {
   width: 100%;
   box-sizing: border-box;
@@ -217,7 +224,7 @@ button.primary {
   gap: 24px;
 }
 
-.live .quiet {
+.quiet {
   padding: 6px 14px;
   border: 1px solid var(--rule);
   font-weight: 400;

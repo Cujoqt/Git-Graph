@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.mocked(bridge.listRepos).mockResolvedValue([repo("Git-Graph", { private: true }), repo("notes")]);
   vi.mocked(bridge.installUrl).mockResolvedValue(installUrl);
   vi.mocked(bridge.openGithub).mockResolvedValue();
+  vi.mocked(bridge.signOut).mockResolvedValue();
 });
 
 async function show(props: Partial<Parameters<typeof Repos>[0]> = {}) {
@@ -90,6 +91,45 @@ test.each([
   vi.mocked(bridge.listRepos).mockRejectedValue(failure);
   await show({ onSignedOut });
   expect(onSignedOut).toHaveBeenCalledWith(message);
+});
+
+const signOut = () =>
+  act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  });
+
+test.each([
+  ["a list", () => vi.mocked(bridge.listRepos).mockResolvedValue([repo("notes")])],
+  ["an empty list", () => vi.mocked(bridge.listRepos).mockResolvedValue([])],
+  ["a failed list", () => vi.mocked(bridge.listRepos).mockRejectedValue("offline")],
+  ["a list still loading", () => vi.mocked(bridge.listRepos).mockReturnValue(new Promise(() => {}))],
+])("signs out from %s", async (_, given) => {
+  given();
+  const onSignedOut = vi.fn();
+  await show({ onSignedOut });
+  await signOut();
+  expect(bridge.signOut).toHaveBeenCalled();
+  expect(onSignedOut).toHaveBeenCalledWith(undefined);
+});
+
+test("a sign-out that leaves the saved sign-in behind says so", async () => {
+  vi.mocked(bridge.signOut).mockRejectedValue("notRemoved");
+  const onSignedOut = vi.fn();
+  await show({ onSignedOut });
+  await signOut();
+  expect(onSignedOut).toHaveBeenCalledWith(
+    "You were signed out, but the saved sign-in could not be removed from this computer.",
+  );
+});
+
+test("a sign-out that did not happen stays here and says so", async () => {
+  vi.mocked(bridge.signOut).mockRejectedValue(new Error("no answer"));
+  const onSignedOut = vi.fn();
+  await show({ onSignedOut });
+  await signOut();
+  expect(onSignedOut).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toBe("Could not sign out. Try again.");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Sign out" }).disabled).toBe(false);
 });
 
 test("shows a notice passed in", async () => {

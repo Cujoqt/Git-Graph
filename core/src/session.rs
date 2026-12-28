@@ -60,11 +60,29 @@ impl Session {
     /// already have retired the old token, so the new pair must still be saved.
     /// Needs a Tokio runtime.
     pub async fn token(&self, now: u64) -> Result<Option<String>, AuthError> {
+        self.fetch_token(None, now).await
+    }
+
+    /// Like [`Self::token`] after GitHub rejected `rejected`: if that is still
+    /// the current access token it is refreshed, however long it claims to have.
+    pub async fn token_replacing(
+        &self,
+        rejected: &str,
+        now: u64,
+    ) -> Result<Option<String>, AuthError> {
+        self.fetch_token(Some(rejected.to_owned()), now).await
+    }
+
+    async fn fetch_token(
+        &self,
+        rejected: Option<String>,
+        now: u64,
+    ) -> Result<Option<String>, AuthError> {
         let refreshing = self.refreshing.clone().lock_owned().await;
         let inner = self.inner.clone();
         let task = tokio::spawn(async move {
             let _refreshing = refreshing;
-            inner.token(now).await
+            inner.token(rejected.as_deref(), now).await
         });
         task.await
             .unwrap_or_else(|_| Err(AuthError::Bad("the token task did not finish".into())))
@@ -81,10 +99,24 @@ impl Session {
     pub fn sign_out(&self) -> Result<(), String> {
         self.inner.replace(None)
     }
+
+    /// Signs out if `rejected` is still the current access token, so that a
+    /// newer sign-in is left alone. Errors as for [`Self::sign_out`].
+    pub fn forget(&self, rejected: &str) -> Result<(), String> {
+        let mut state = self.inner.state();
+        match self.inner.current(&mut state) {
+            Ok(Some(current)) if current.access_token == rejected => {
+                state.generation += 1;
+                self.inner.write(&mut state, None)
+            }
+            Ok(_) => Ok(()),
+            Err(why) => Err(why.to_string()),
+        }
+    }
 }
 
 impl Inner {
-    async fn token(&self, now: u64) -> Result<Option<String>, AuthError> {
+    async fn token(&self, rejected: Option<&str>, now: u64) -> Result<Option<String>, AuthError> {
         loop {
             let (current, generation) = {
                 let mut state = self.state();
@@ -93,7 +125,9 @@ impl Inner {
             let Some(current) = current else {
                 return Ok(None);
             };
-            if current.expires_at > now.saturating_add(EARLY_SECS) {
+            if current.expires_at > now.saturating_add(EARLY_SECS)
+                && rejected != Some(current.access_token.as_str())
+            {
                 return Ok(Some(current.access_token));
             }
 

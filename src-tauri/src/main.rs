@@ -15,6 +15,8 @@ fn main() {
             commands::sign_in_cancel,
             commands::sign_out,
             commands::list_repos,
+            commands::watch,
+            commands::unwatch,
             commands::install_url,
         ])
         .run(tauri::generate_context!())

@@ -6,3 +6,4 @@ pub mod backend;
 pub mod github;
 pub mod session;
 pub mod snapshot;
+pub mod sync;

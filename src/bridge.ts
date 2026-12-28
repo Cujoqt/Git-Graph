@@ -1,6 +1,8 @@
 // Every call the screens make out of the web view. No answer carries a token.
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import type { Snapshot } from "./model/types";
 
 export type SignInPrompt = { userCode: string; verificationUri: string };
 
@@ -31,6 +33,22 @@ export const signInWait = () => invoke<void>("sign_in_wait");
 export const signInCancel = () => invoke<void>("sign_in_cancel");
 export const signOut = () => invoke<void>("sign_out");
 export const listRepos = () => invoke<Repo[]>("list_repos");
+export type SyncStatus = {
+  /** Unix seconds; `null` until a poll has worked. */
+  lastOkAt: number | null;
+  /** After `signedOut` or `gone` the watch has ended. */
+  error: "offline" | "rateLimited" | "signedOut" | "gone" | null;
+};
+
+/** Polls a repository, replacing any watch under way. Listen first. */
+export const watch = (owner: string, name: string) => invoke<void>("watch", { owner, name });
+export const unwatch = () => invoke<void>("unwatch");
+/** A new picture of the watched repository, sent only when something changed. */
+export const onSnapshot = (handle: (snapshot: Snapshot) => void): Promise<UnlistenFn> =>
+  listen<Snapshot>("snapshot", (event) => handle(event.payload));
+/** Sent after every poll. */
+export const onSyncStatus = (handle: (status: SyncStatus) => void): Promise<UnlistenFn> =>
+  listen<SyncStatus>("sync-status", (event) => handle(event.payload));
 /** The GitHub page that chooses which repositories the app can see. */
 export const installUrl = () => invoke<string>("install_url");
 /** Opens a github.com address in the browser; the app allows no other. */

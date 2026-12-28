@@ -10,6 +10,8 @@ use tokio::sync::watch;
 use crate::auth::{AuthError, DeviceCode, Endpoints, start_device, wait_for_device};
 use crate::github::{Github, GithubError, Repo};
 use crate::session::{Session, TokenStore};
+use crate::snapshot::Fetcher;
+use crate::sync::{SyncEvent, Watcher};
 
 /// One of the words below; the web view turns it into a sentence.
 pub type Failure = &'static str;
@@ -38,8 +40,9 @@ pub struct SignInPrompt {
 pub struct Backend {
     ep: Endpoints,
     client_id: String,
-    session: Session,
+    session: Arc<Session>,
     github: Github,
+    watcher: Watcher,
     /// The code not yet waited on. Locked whenever `attempt` changes.
     pending: Mutex<Option<DeviceCode>>,
     /// Counts sign-ins started and cancelled, to stop the ones replaced.
@@ -50,8 +53,9 @@ impl Backend {
     pub fn new(ep: Endpoints, client_id: impl Into<String>, store: Arc<dyn TokenStore>) -> Self {
         let client_id = client_id.into();
         Self {
-            session: Session::new(ep.clone(), client_id.clone(), store),
+            session: Arc::new(Session::new(ep.clone(), client_id.clone(), store)),
             github: Github::new(ep.clone()),
+            watcher: Watcher::default(),
             ep,
             client_id,
             pending: Mutex::default(),
@@ -119,7 +123,24 @@ impl Backend {
 
     pub fn sign_out(&self) -> Result<(), Failure> {
         self.supersede();
+        self.watcher.stop();
         self.session.sign_out().map_err(|_| NOT_REMOVED)
+    }
+
+    /// Polls a repository, replacing any watch under way. Needs a Tokio
+    /// runtime.
+    pub fn watch(&self, owner: String, name: String, emit: impl Fn(SyncEvent) + Send + 'static) {
+        self.watcher.start(
+            self.session.clone(),
+            Fetcher::new(Github::new(self.ep.clone())),
+            owner,
+            name,
+            emit,
+        );
+    }
+
+    pub fn unwatch(&self) {
+        self.watcher.stop();
     }
 
     pub async fn list_repos(&self, now: u64) -> Result<Vec<Repo>, Failure> {
@@ -128,10 +149,13 @@ impl Backend {
         match self.github.list_repos(&token).await {
             Ok(repos) => Ok(repos),
             // A token GitHub rejects is no use to keep.
-            Err(GithubError::Unauthorized) => Err(match self.session.sign_out() {
-                Ok(()) => SIGNED_OUT,
-                Err(_) => SIGNED_OUT_NOT_REMOVED,
-            }),
+            Err(GithubError::Unauthorized) => {
+                self.watcher.stop();
+                Err(match self.session.sign_out() {
+                    Ok(()) => SIGNED_OUT,
+                    Err(_) => SIGNED_OUT_NOT_REMOVED,
+                })
+            }
             Err(GithubError::RateLimited { .. }) => Err(RATE_LIMITED),
             Err(GithubError::Network(_)) => Err(OFFLINE),
             Err(GithubError::NotFound | GithubError::Api(_)) => Err(FAILED),

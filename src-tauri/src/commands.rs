@@ -5,7 +5,8 @@ use std::sync::Arc;
 use gitgraph_core::auth::Endpoints;
 use gitgraph_core::backend::{Backend, Failure, SignInPrompt, unix_now};
 use gitgraph_core::github::Repo;
-use tauri::State;
+use gitgraph_core::sync::SyncEvent;
+use tauri::{AppHandle, Emitter, State};
 
 use crate::keychain::KeychainStore;
 
@@ -45,13 +46,40 @@ pub fn sign_in_cancel(backend: State<'_, Backend>) {
 }
 
 #[tauri::command]
-pub fn sign_out(backend: State<'_, Backend>) -> Result<(), Failure> {
+pub async fn sign_out(backend: State<'_, Backend>) -> Result<(), Failure> {
     backend.sign_out()
 }
 
 #[tauri::command]
 pub async fn list_repos(backend: State<'_, Backend>) -> Result<Vec<Repo>, Failure> {
     backend.list_repos(unix_now()).await
+}
+
+/// Polls a repository in place of any watched before, sending `snapshot` and
+/// `sync-status` events.
+// Async, as the poll is started on the runtime.
+#[tauri::command]
+pub async fn watch(
+    app: AppHandle,
+    backend: State<'_, Backend>,
+    owner: String,
+    name: String,
+) -> Result<(), Failure> {
+    backend.watch(owner, name, move |event| {
+        // Nobody to tell if the window has gone.
+        let _ = match event {
+            SyncEvent::Snapshot(snapshot) => app.emit("snapshot", snapshot),
+            SyncEvent::Status(status) => app.emit("sync-status", status),
+        };
+    });
+    Ok(())
+}
+
+// Async to stay off the main thread, which an event may be waiting for.
+#[tauri::command]
+pub async fn unwatch(backend: State<'_, Backend>) -> Result<(), Failure> {
+    backend.unwatch();
+    Ok(())
 }
 
 #[tauri::command]

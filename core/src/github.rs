@@ -1,7 +1,7 @@
 //! GitHub API queries. Errors carry neither the token nor a response body.
 
 use std::fmt;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use reqwest::StatusCode;
 use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::Endpoints;
+use crate::backend::unix_now;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const PER_PAGE: usize = 100;
@@ -184,12 +185,6 @@ impl Github {
 
 fn network(err: reqwest::Error) -> GithubError {
     GithubError::Network(err.without_url().to_string())
-}
-
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 fn error_for(status: StatusCode, headers: &HeaderMap, now: u64) -> GithubError {

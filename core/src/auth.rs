@@ -248,6 +248,39 @@ pub async fn poll_device(
     }
 }
 
+/// Polls until the user has entered `code`, keeping GitHub's interval and
+/// stopping once the code has run out. `now` gives Unix seconds and `sleep`
+/// does the pausing. A request that gets no proper answer is tried again.
+/// Drop the future to give up.
+pub async fn wait_for_device<F: Future<Output = ()>>(
+    ep: &Endpoints,
+    client_id: &str,
+    code: &DeviceCode,
+    now: impl Fn() -> u64,
+    mut sleep: impl FnMut(Duration) -> F,
+) -> Result<Tokens, AuthError> {
+    let deadline = now().saturating_add(code.expires_in);
+    let mut interval = code.interval.max(1);
+    loop {
+        sleep(Duration::from_secs(interval)).await;
+        if now() >= deadline {
+            return Err(AuthError::Expired);
+        }
+        match poll_device(ep, client_id, &code.device_code, now()).await {
+            Ok(Poll::Done(tokens)) => return Ok(tokens),
+            Ok(Poll::Pending) | Err(AuthError::Network(_)) => {}
+            Ok(Poll::SlowDown(asked)) => {
+                interval = if asked > interval {
+                    asked
+                } else {
+                    interval.saturating_add(5)
+                };
+            }
+            Err(other) => return Err(other),
+        }
+    }
+}
+
 /// Swaps a refresh token for a new pair. A refresh token works only once.
 pub async fn refresh(
     ep: &Endpoints,

@@ -34,4 +34,25 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run tauri build -- --no-bundle
+      - if: runner.os == 'Windows'
+        run: npm run tauri build -- --no-bundle
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: git-graph-windows
+          path: target/release/git-graph.exe
+          if-no-files-found: error
+      - if: runner.os == 'macOS'
+        run: npm run tauri build -- --bundles app
+        env:
+          # Ad-hoc signature, so a downloaded build can still be opened.
+          APPLE_SIGNING_IDENTITY: "-"
+      # Zipped here, as an artifact would lose the app's file permissions.
+      - if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent target/release/bundle/macos/Git-Graph.app Git-Graph-macos.zip
+      - if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: git-graph-macos
+          path: Git-Graph-macos.zip
+          if-no-files-found: error

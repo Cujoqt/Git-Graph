@@ -1,0 +1,162 @@
+/* Ink on paper, light only. */
+:root {
+  --paper: #ffffff;
+  --ink: #171a21;
+  --muted: #5c6475;
+  --rule: #e3e5ea;
+  --lane-1: #1f57d6;
+  --lane-2: #0b7a55;
+  --lane-3: #a8267a;
+  --lane-4: #5b3fc4;
+  --lane-5: #0a7685;
+  --lane-6: #a4550a;
+  --dots: "Doto", monospace;
+  color-scheme: light;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.5 "Instrument Sans", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+p {
+  margin: 0 0 16px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.problem {
+  color: var(--lane-6);
+}
+
+a {
+  color: var(--lane-1);
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  padding: 8px 18px;
+}
+
+button {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+button.primary {
+  background: var(--ink);
+  color: var(--paper);
+  padding: 12px 26px;
+  margin-bottom: 16px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--lane-1);
+  outline-offset: 2px;
+}
+
+.sign-in {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 48px;
+  padding: 0 64px;
+  box-sizing: border-box;
+}
+
+.sign-in .art {
+  justify-self: end;
+  width: 100%;
+  max-width: 360px;
+  max-height: 80vh;
+}
+
+.sign-in section {
+  max-width: 420px;
+}
+
+.wordmark {
+  font-family: var(--dots);
+  font-weight: 900;
+  font-size: 72px;
+  margin-bottom: 16px;
+}
+
+.lead {
+  font-size: 20px;
+}
+
+.code {
+  font-family: var(--dots);
+  font-weight: 900;
+  font-size: 56px;
+  letter-spacing: 0.06em;
+  user-select: all;
+}
+
+.repos {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 56px 24px;
+}
+
+.repos input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 16px;
+}
+
+.repos ul {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+}
+
+.repos li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.repos li div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font-family: var(--dots);
+  font-weight: 900;
+  font-size: 22px;
+}
+
+.icon {
+  width: 24px;
+  height: 32px;
+  flex: none;
+}

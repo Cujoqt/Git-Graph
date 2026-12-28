@@ -1,5 +1,6 @@
 // What the activity feed says happened.
-import type { Activity, Commit, PullRequest, Snapshot } from "./types";
+import { laneKey } from "./lanes";
+import type { Activity, Commit, Snapshot } from "./types";
 
 export type Action =
   | "Pushed"
@@ -26,9 +27,6 @@ export type Row = {
 const WORKING_SECS = 60 * 60;
 
 const seconds = (at: string) => Date.parse(at) / 1000;
-
-const laneKey = (pull: PullRequest) =>
-  pull.fromFork ? `${pull.headOwner}:${pull.headBranch}` : pull.headBranch;
 
 /**
  * Newest first. GitHub may refuse the activity list, and then there is a row

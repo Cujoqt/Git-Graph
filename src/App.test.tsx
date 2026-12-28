@@ -8,6 +8,10 @@ vi.mock("./bridge");
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(bridge.signInCancel).mockResolvedValue();
+  vi.mocked(bridge.onSnapshot).mockResolvedValue(() => {});
+  vi.mocked(bridge.onSyncStatus).mockResolvedValue(() => {});
+  vi.mocked(bridge.watch).mockResolvedValue();
+  vi.mocked(bridge.unwatch).mockResolvedValue();
   vi.mocked(bridge.installUrl).mockResolvedValue("https://github.com/apps/x/installations/new");
   vi.mocked(bridge.listRepos).mockResolvedValue([
     { owner: "cujoqt", name: "Git-Graph", private: false, defaultBranch: "main", pushedAt: null },
@@ -34,9 +38,29 @@ test("takes a signed-in user to the picker and on to a repository", async () => 
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Watch Git-Graph" }));
   });
-  expect(screen.getByRole("heading", { name: "cujoqt/Git-Graph" })).toBeTruthy();
+  expect(bridge.watch).toHaveBeenCalledWith("cujoqt", "Git-Graph");
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Pick another repository" }));
+    fireEvent.click(screen.getByRole("button", { name: "Git-Graph, pick another repository" }));
   });
   expect(screen.getByRole("heading", { name: "Pick a repository" })).toBeTruthy();
+});
+
+test.each([
+  ["gone", "Pick a repository", "status", "That repository is no longer available."],
+  ["signedOut", "Git-Graph", "alert", "You were signed out. Sign in again."],
+] as const)("%s ends the live graph with a message", async (error, heading, role, message) => {
+  vi.mocked(bridge.signedIn).mockResolvedValue(true);
+  let send!: (status: bridge.SyncStatus) => void;
+  vi.mocked(bridge.onSyncStatus).mockImplementation(async (handle) => {
+    send = handle;
+    return () => {};
+  });
+  await show();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Watch Git-Graph" }));
+  });
+  await act(async () => send({ owner: "cujoqt", name: "Git-Graph", lastOkAt: null, error }));
+
+  expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
+  expect(screen.getByRole(role).textContent).toBe(message);
 });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import * as bridge from "./bridge";
+import Live from "./screens/Live";
 import Repos from "./screens/Repos";
 import SignIn from "./screens/SignIn";
 
@@ -19,7 +20,7 @@ export default function App() {
     );
   }, []);
 
-  const signedOut = useCallback((message: string) => setScreen({ at: "signIn", message }), []);
+  const signedOut = useCallback((message?: string) => setScreen({ at: "signIn", message }), []);
 
   switch (screen.at) {
     case "loading":
@@ -40,15 +41,13 @@ export default function App() {
         />
       );
     case "watching":
-      // Stands in until the live graph screen exists.
       return (
-        <main className="repos">
-          <h1>
-            {screen.repo.owner}/{screen.repo.name}
-          </h1>
-          <p className="muted">The live graph is not built yet.</p>
-          <button onClick={() => setScreen({ at: "repos" })}>Pick another repository</button>
-        </main>
+        <Live
+          key={`${screen.repo.owner}/${screen.repo.name}`}
+          repo={screen.repo}
+          onLeave={(notice) => setScreen({ at: "repos", notice })}
+          onSignedOut={signedOut}
+        />
       );
   }
 }

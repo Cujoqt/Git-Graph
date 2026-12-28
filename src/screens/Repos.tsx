@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as bridge from "../bridge";
 import { describe } from "./messages";
+import { ago } from "./time";
 
 type Props = {
   onWatch: (repo: bridge.Repo) => void;
@@ -113,23 +114,11 @@ export default function Repos({ onWatch, onSignedOut, notice }: Props) {
   );
 }
 
-const units: [string, number][] = [
-  ["year", 365 * 86400],
-  ["month", 30 * 86400],
-  ["day", 86400],
-  ["hour", 3600],
-  ["minute", 60],
-];
-
 /** "pushed 3 hours ago", from GitHub's time and the current one in ms. */
 export function pushed(at: string | null, now: number): string {
   if (!at) return "never pushed";
   const seconds = (now - Date.parse(at)) / 1000;
-  for (const [unit, length] of units) {
-    const count = Math.floor(seconds / length);
-    if (count >= 1) return `pushed ${count} ${unit}${count > 1 ? "s" : ""} ago`;
-  }
-  return "pushed just now";
+  return seconds < 60 ? "pushed just now" : `pushed ${ago(seconds)}`;
 }
 
 function RepoIcon() {

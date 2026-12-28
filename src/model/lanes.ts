@@ -25,6 +25,10 @@ type Candidate = Omit<Lane, "color"> & {
 
 const seconds = (at: string) => Date.parse(at) / 1000;
 
+/** A fork's branch is `owner:branch`, so it never meets ours of the same name. */
+export const laneKey = (pull: PullRequest) =>
+  pull.fromFork ? `${pull.headOwner}:${pull.headBranch}` : pull.headBranch;
+
 /**
  * `now` is in Unix seconds. Pass the colours of the last lanes drawn for this
  * repository as `previous`, by lane key, and those lanes keep them.
@@ -49,7 +53,7 @@ export function buildLanes(
 
   const candidates = new Map<string, Candidate>();
   for (const pull of s.pulls) {
-    const key = pull.fromFork ? `${pull.headOwner}:${pull.headBranch}` : pull.headBranch;
+    const key = laneKey(pull);
     // A pull request out of the default branch already has the main line.
     if (key === s.defaultBranch || candidates.has(key)) continue;
     // Our activity says nothing about a fork's branches.

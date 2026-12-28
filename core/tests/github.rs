@@ -141,6 +141,56 @@ async fn suspended_installations_are_skipped() {
     assert_eq!(repos[0].name, "kept");
 }
 
+/// Lists two installations, the first of which answers `refusal`.
+async fn list_beside(refusal: ResponseTemplate) -> Result<Vec<Repo>, GithubError> {
+    let server = MockServer::start().await;
+    installations(&server, json!([{ "id": 1 }, { "id": 2 }])).await;
+    Mock::given(method("GET"))
+        .and(path("/user/installations/1/repositories"))
+        .respond_with(refusal)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/user/installations/2/repositories"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "repositories": [repo("kept", None)] })),
+        )
+        .mount(&server)
+        .await;
+    github(&server).list_repos(TOKEN).await
+}
+
+#[tokio::test]
+async fn an_installation_that_refuses_does_not_hide_the_others() {
+    for code in [403, 404] {
+        let repos = list_beside(ResponseTemplate::new(code)).await.unwrap();
+        assert_eq!(repos.len(), 1, "{code}");
+        assert_eq!(repos[0].name, "kept", "{code}");
+    }
+}
+
+#[tokio::test]
+async fn other_errors_from_an_installation_fail_the_list() {
+    let limited = ResponseTemplate::new(403)
+        .insert_header("x-ratelimit-remaining", "0")
+        .insert_header("x-ratelimit-reset", "5000");
+    for (answer, error) in [
+        (ResponseTemplate::new(401), GithubError::Unauthorized),
+        (limited, GithubError::RateLimited { reset_at: 5000 }),
+        (
+            ResponseTemplate::new(502),
+            GithubError::Network("HTTP 502".into()),
+        ),
+        (
+            ResponseTemplate::new(422),
+            GithubError::Api("HTTP 422".into()),
+        ),
+    ] {
+        assert_eq!(list_beside(answer).await, Err(error));
+    }
+}
+
 #[test]
 fn repo_crosses_to_the_web_view_in_camel_case() {
     let repo = Repo {

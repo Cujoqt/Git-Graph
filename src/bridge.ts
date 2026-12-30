@@ -40,7 +40,7 @@ export type SyncStatus = {
   /** Unix seconds; `null` until a poll has worked. */
   lastOkAt: number | null;
   /** After `signedOut` or `gone` the watch has ended. */
-  error: "offline" | "rateLimited" | "signedOut" | "gone" | null;
+  error: "offline" | "failed" | "rateLimited" | "signedOut" | "gone" | null;
 };
 
 /** Settles with the latest `watch` or `unwatch`. */

@@ -494,13 +494,9 @@ async fn slow_server() -> MockServer {
 }
 
 async fn until_asked(server: &MockServer) {
-    until_requested(server, "/graphql").await;
-}
-
-async fn until_requested(server: &MockServer, at: &str) {
     loop {
         let requests = server.received_requests().await.unwrap();
-        if requests.iter().any(|r| r.url.path() == at) {
+        if requests.iter().any(|r| r.url.path() == "/graphql") {
             return;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -551,31 +547,27 @@ async fn unwatching_and_signing_out_stop_the_watch() {
     }
 }
 
-/// Lists repositories while a watch runs, the list request being rejected.
-/// `meanwhile` acts on the store while that request is on its way.
+/// Lists repositories while a watch runs. The first token is always rejected.
 async fn rejected_listing(
-    meanwhile: impl FnOnce(&Memory),
+    second: ResponseTemplate,
 ) -> (Result<(), &'static str>, Arc<Memory>, Vec<&'static str>) {
     let server = slow_server().await;
-    let rejected = ResponseTemplate::new(401).set_delay(Duration::from_millis(100));
-    Mock::given(method("GET"))
-        .and(path("/user/installations"))
-        .respond_with(rejected)
-        .mount(&server)
-        .await;
+    token_endpoint(&server, new_tokens()).await;
+    for (access, response) in [("access", ResponseTemplate::new(401)), ("new", second)] {
+        Mock::given(method("GET"))
+            .and(path("/user/installations"))
+            .and(header("authorization", format!("Bearer {access}").as_str()))
+            .respond_with(response)
+            .mount(&server)
+            .await;
+    }
     let store = Arc::new(Memory(Mutex::new(signed_in())));
-    let backend = Arc::new(Backend::new(endpoints(&server), "cid", store.clone()));
+    let backend = Backend::new(endpoints(&server), "cid", store.clone());
     let seen = Seen::default();
     backend.watch("octo".into(), "graph".into(), record(&seen, "watch"));
     until_asked(&server).await;
 
-    let listing = tokio::spawn({
-        let backend = backend.clone();
-        async move { backend.list_repos(NOW).await.map(drop) }
-    });
-    until_requested(&server, "/user/installations").await;
-    meanwhile(&store);
-    let listed = listing.await.unwrap();
+    let listed = backend.list_repos(NOW).await.map(drop);
     settle().await;
     let seen = seen.lock().unwrap().clone();
     (listed, store, seen)
@@ -583,7 +575,7 @@ async fn rejected_listing(
 
 #[tokio::test]
 async fn a_rejected_listing_signs_out_and_stops_the_watch() {
-    let (listed, store, seen) = rejected_listing(|_| {}).await;
+    let (listed, store, seen) = rejected_listing(ResponseTemplate::new(401)).await;
 
     assert_eq!(listed, Err("signedOut"));
     assert!(store.load().unwrap().is_none());
@@ -591,11 +583,10 @@ async fn a_rejected_listing_signs_out_and_stops_the_watch() {
 }
 
 #[tokio::test]
-async fn a_listing_with_an_outdated_token_leaves_the_newer_sign_in_alone() {
-    let newer = |store: &Memory| store.save(&tokens("newer", u64::MAX)).unwrap();
-    let (listed, store, seen) = rejected_listing(newer).await;
+async fn a_listing_that_works_after_a_refresh_leaves_the_watch_alone() {
+    let (listed, store, seen) = rejected_listing(ok(json!({ "installations": [] }))).await;
 
-    assert_eq!(listed, Err("failed"));
-    assert_eq!(store.load().unwrap().unwrap().access_token, "newer");
+    assert_eq!(listed, Ok(()));
+    assert_eq!(store.load().unwrap().unwrap().access_token, "new");
     assert_eq!(seen, ["watch", "watch"]);
 }

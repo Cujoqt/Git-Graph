@@ -145,15 +145,22 @@ impl Backend {
 
     pub async fn list_repos(&self, now: u64) -> Result<Vec<Repo>, Failure> {
         let token = self.session.token(now).await.map_err(auth_failure)?;
-        let token = token.ok_or(SIGNED_OUT)?;
-        match self.github.list_repos(&token).await {
+        let mut token = token.ok_or(SIGNED_OUT)?;
+        let mut listed = self.github.list_repos(&token).await;
+        if listed == Err(GithubError::Unauthorized) {
+            let fresh = self.session.token_replacing(&token, now).await;
+            token = fresh.map_err(auth_failure)?.ok_or(SIGNED_OUT)?;
+            listed = self.github.list_repos(&token).await;
+        }
+        match listed {
             Ok(repos) => Ok(repos),
-            // A token GitHub rejects is no use to keep.
+            // A fresh token that is rejected is no use to keep.
             Err(GithubError::Unauthorized) => {
                 let failure = match self.session.forget(&token) {
-                    // A newer sign-in replaced that token; it stands.
-                    Ok(false) => return Err(FAILED),
                     Ok(true) => SIGNED_OUT,
+                    // A newer sign-in replaced that token; it stands.
+                    Ok(false) if self.signed_in(now).await => return Err(FAILED),
+                    Ok(false) => SIGNED_OUT,
                     Err(_) => SIGNED_OUT_NOT_REMOVED,
                 };
                 self.watcher.stop();

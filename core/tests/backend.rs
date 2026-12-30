@@ -6,8 +6,8 @@ use gitgraph_core::auth::{Endpoints, Tokens};
 use gitgraph_core::backend::*;
 use gitgraph_core::session::TokenStore;
 use serde_json::{Value, json};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::matchers::{header, method, path};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 const NOW: u64 = 1_000_000;
 
@@ -300,16 +300,106 @@ async fn list_repos_maps_every_failure_to_a_fixed_word() {
     }
 }
 
+/// Answers the list request made with `access`, after `meanwhile`.
+async fn listing(
+    server: &MockServer,
+    access: &str,
+    status: u16,
+    meanwhile: impl Fn() + Send + Sync + 'static,
+) {
+    Mock::given(method("GET"))
+        .and(path("/user/installations"))
+        .and(header("authorization", format!("Bearer {access}").as_str()))
+        .respond_with(move |_: &Request| {
+            meanwhile();
+            ResponseTemplate::new(status).set_body_json(json!({ "installations": [] }))
+        })
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
 #[tokio::test]
-async fn a_rejected_token_signs_out() {
+async fn a_rejected_token_is_refreshed_and_the_list_asked_for_again() {
     let server = MockServer::start().await;
-    mock(&server, "GET", "/user/installations", 401, json!({})).await;
+    listing(&server, "old_access", 401, || {}).await;
+    listing(&server, "new_access", 200, || {}).await;
+    token_replies(&server, &[granted()]).await;
+    let (backend, store) = backend(&server, Some(stored(NOW + 3600)));
 
-    let (first, store) = backend(&server, Some(stored(NOW + 3600)));
-    assert_eq!(first.list_repos(NOW).await, Err("signedOut"));
-    assert!(store.tokens.lock().unwrap().is_none());
+    assert_eq!(backend.list_repos(NOW).await, Ok(vec![]));
+    let saved = store.tokens.lock().unwrap().clone().unwrap();
+    assert_eq!(saved.access_token, "new_access");
+}
 
-    let (second, store) = backend(&server, Some(stored(NOW + 3600)));
-    store.fail_clear.store(true, Ordering::SeqCst);
-    assert_eq!(second.list_repos(NOW).await, Err("signedOutNotRemoved"));
+#[tokio::test]
+async fn a_fresh_token_that_is_rejected_signs_out() {
+    for (fail_clear, word) in [(false, "signedOut"), (true, "signedOutNotRemoved")] {
+        let server = MockServer::start().await;
+        listing(&server, "old_access", 401, || {}).await;
+        listing(&server, "new_access", 401, || {}).await;
+        token_replies(&server, &[granted()]).await;
+        let (backend, store) = backend(&server, Some(stored(NOW + 3600)));
+        store.fail_clear.store(fail_clear, Ordering::SeqCst);
+
+        assert_eq!(backend.list_repos(NOW).await, Err(word));
+        assert_eq!(store.tokens.lock().unwrap().is_some(), fail_clear);
+        assert!(!backend.signed_in(NOW).await);
+    }
+}
+
+#[tokio::test]
+async fn a_rejected_token_that_cannot_be_refreshed() {
+    let dead = json!({ "error": "bad_refresh_token" });
+    for (status, reply, word, kept) in [
+        (200, dead, "signedOut", false),
+        (502, json!({}), "offline", true),
+    ] {
+        let server = MockServer::start().await;
+        listing(&server, "old_access", 401, || {}).await;
+        mock(&server, "POST", "/login/oauth/access_token", status, reply).await;
+        let (backend, store) = backend(&server, Some(stored(NOW + 3600)));
+
+        assert_eq!(backend.list_repos(NOW).await, Err(word));
+        assert_eq!(store.tokens.lock().unwrap().is_some(), kept);
+    }
+}
+
+#[tokio::test]
+async fn signing_out_while_the_list_is_asked_for_is_signed_out() {
+    for during in ["old_access", "new_access"] {
+        let server = MockServer::start().await;
+        let (backend, store) = backend(&server, Some(stored(NOW + 3600)));
+        token_replies(&server, &[granted()]).await;
+        let sign_out = move || store.clear().unwrap();
+        if during == "old_access" {
+            listing(&server, "old_access", 401, sign_out).await;
+        } else {
+            listing(&server, "old_access", 401, || {}).await;
+            listing(&server, "new_access", 401, sign_out).await;
+        }
+
+        assert_eq!(backend.list_repos(NOW).await, Err("signedOut"), "{during}");
+    }
+}
+
+#[tokio::test]
+async fn a_newer_sign_in_outlives_the_rejected_token() {
+    let server = MockServer::start().await;
+    let (backend, store) = backend(&server, Some(stored(NOW + 3600)));
+    token_replies(&server, &[granted()]).await;
+    listing(&server, "old_access", 401, || {}).await;
+    let newer = store.clone();
+    listing(&server, "new_access", 401, move || {
+        let tokens = Tokens {
+            access_token: "newer_access".into(),
+            ..stored(NOW + 3600)
+        };
+        newer.save(&tokens).unwrap();
+    })
+    .await;
+
+    assert_eq!(backend.list_repos(NOW).await, Err("failed"));
+    let kept = store.tokens.lock().unwrap().clone().unwrap();
+    assert_eq!(kept.access_token, "newer_access");
 }

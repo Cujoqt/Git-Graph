@@ -422,7 +422,7 @@ async fn a_locked_keychain_is_not_offline() {
     let Some(SyncEvent::Status(seen)) = events.recv().await else {
         panic!("a status should come first");
     };
-    assert_eq!(seen, status(None, Some(SyncError::Failed)));
+    assert_eq!(seen, status(None, Some(SyncError::Keychain)));
 }
 
 #[tokio::test]

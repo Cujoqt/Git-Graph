@@ -3,10 +3,9 @@
 A desktop app for Windows and Mac that shows a GitHub repository's branches,
 commits and pull requests on one live dot-matrix graph.
 
-[![The live graph, with new commits dropping in](docs/media/live-graph.gif)](https://cujoqt.github.io/Git-Graph/)
+![The live graph, with new commits dropping in](docs/media/live-graph.gif)
 
-[Try the live demo](https://cujoqt.github.io/Git-Graph/). It runs the app's
-screens in your browser on sample data.
+The recording shows sample data.
 
 It is in early development. **There are no installers yet.** Each
 [CI run](https://github.com/Cujoqt/Git-Graph/actions/workflows/ci.yml) keeps a

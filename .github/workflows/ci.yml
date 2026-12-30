@@ -19,6 +19,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: npm run build:demo
       - run: cargo test --locked -p gitgraph-core
 
   build:
@@ -35,7 +36,7 @@ jobs:
           cache: npm
       - run: npm ci
       - if: runner.os == 'Windows'
-        run: npm run tauri build -- --no-bundle
+        run: npm run tauri build -- --no-bundle -- --locked
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
@@ -43,7 +44,7 @@ jobs:
           path: target/release/git-graph.exe
           if-no-files-found: error
       - if: runner.os == 'macOS'
-        run: npm run tauri build -- --bundles app
+        run: npm run tauri build -- --bundles app -- --locked
         env:
           # Ad-hoc signature, so a downloaded build can still be opened.
           APPLE_SIGNING_IDENTITY: "-"

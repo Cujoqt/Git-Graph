@@ -145,6 +145,12 @@ impl Inner {
                     Ok(Some(new.access_token))
                 }
                 Err(AuthError::RefreshFailed) => {
+                    // Another copy of the app may have used the refresh token
+                    // first and saved the new pair.
+                    let stored = self.current(&mut state)?;
+                    if stored.is_some_and(|t| t.refresh_token != current.refresh_token) {
+                        continue;
+                    }
                     let _ = self.write(&mut state, None);
                     Err(AuthError::RefreshFailed)
                 }

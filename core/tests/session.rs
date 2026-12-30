@@ -6,7 +6,7 @@ use gitgraph_core::auth::*;
 use gitgraph_core::session::*;
 use serde_json::{Value, json};
 use wiremock::matchers::{body_string_contains, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 const NOW: u64 = 1_000_000;
 
@@ -274,4 +274,54 @@ async fn a_dropped_caller_does_not_lose_the_new_pair() {
     // The next caller waits for the abandoned refresh and uses its result.
     assert_eq!(session.token(NOW).await, Ok(Some("new_access".into())));
     assert_eq!(store.access(), Some("new_access".into()));
+}
+
+/// A server that finds the old refresh token used, after `meanwhile`.
+async fn used_by_another(meanwhile: impl Fn() + Send + Sync + 'static) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(body_string_contains("refresh_token=old_refresh"))
+        .respond_with(move |_: &Request| {
+            meanwhile();
+            error_reply(200, json!({"error": "bad_refresh_token"}))
+        })
+        .expect(1)
+        .mount(&server)
+        .await;
+    server
+}
+
+/// The session of a second copy of the app, with the same store.
+fn sharing(server: &MockServer, store: &Arc<Memory>) -> Session {
+    let ep = Endpoints {
+        web: server.uri(),
+        api: server.uri(),
+    };
+    Session::new(ep, "cid", store.clone())
+}
+
+#[tokio::test]
+async fn a_pair_saved_by_another_copy_of_the_app_is_used() {
+    let store = Arc::new(Memory::default());
+    store.save(&pair("old", NOW - 1)).unwrap();
+    let other = store.clone();
+    let server = used_by_another(move || other.save(&pair("theirs", NOW + 1000)).unwrap()).await;
+
+    let token = sharing(&server, &store).token(NOW).await;
+
+    assert_eq!(token, Ok(Some("theirs_access".into())));
+    assert_eq!(store.access(), Some("theirs_access".into()));
+}
+
+#[tokio::test]
+async fn a_rejected_refresh_clears_nothing_it_cannot_check() {
+    let store = Arc::new(Memory::default());
+    store.save(&pair("old", NOW - 1)).unwrap();
+    let locked = store.clone();
+    let server = used_by_another(move || locked.fail_load.store(true, Ordering::SeqCst)).await;
+
+    let token = sharing(&server, &store).token(NOW).await;
+
+    assert!(matches!(token, Err(AuthError::Bad(_))), "{token:?}");
+    assert_eq!(store.access(), Some("old_access".into()));
 }

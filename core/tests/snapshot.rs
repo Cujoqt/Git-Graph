@@ -448,6 +448,65 @@ async fn nested_not_found_still_gives_a_snapshot() {
 }
 
 #[tokio::test]
+async fn an_error_about_a_whole_part_fails_the_query() {
+    // What the snapshot would show instead is that nothing is there.
+    for path in [
+        json!(["repository", "pullRequests"]),
+        json!(["repository", "pullRequests", "totalCount"]),
+        json!(["repository", "pullRequests", "nodes"]),
+        json!(["repository", "defaultBranchRef"]),
+        json!(["repository", "defaultBranchRef", "target"]),
+        json!(["repository", "defaultBranchRef", "target", "history"]),
+        json!([
+            "repository",
+            "defaultBranchRef",
+            "target",
+            "history",
+            "nodes"
+        ]),
+    ] {
+        let answer = partial(vec![graphql_error("FORBIDDEN", path.clone())], |repo| {
+            if path[1] == "pullRequests" {
+                repo["pullRequests"]["nodes"] = Value::Null;
+            } else {
+                repo["defaultBranchRef"] = Value::Null;
+            }
+        });
+        assert_eq!(
+            error_from(ok(answer)).await,
+            GithubError::Api("GraphQL query failed".into()),
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_error_about_one_commit_or_branch_leaves_the_rest_intact() {
+    let commit = json!([
+        "repository",
+        "defaultBranchRef",
+        "target",
+        "history",
+        "nodes",
+        0
+    ]);
+    let errors = vec![
+        graphql_error("FORBIDDEN", commit),
+        graphql_error("NOT_FOUND", json!(["repository", "b0"])),
+    ];
+    let answer = partial(errors, |repo| {
+        repo["defaultBranchRef"]["target"]["history"]["nodes"][0] = Value::Null;
+        repo["b0"] = Value::Null;
+    });
+
+    let snapshot = snapshot_from(answer).await;
+
+    assert_eq!(snapshot.branches.len(), 1);
+    assert_eq!(snapshot.branches[0].commits.len(), 1);
+    assert_eq!(snapshot.pulls.len(), 2);
+}
+
+#[tokio::test]
 async fn nulls_left_by_errors_are_accepted() {
     let answer = partial(vec![graphql_error("FORBIDDEN", json!(null))], |repo| {
         repo["defaultBranchRef"]["target"] = Value::Null;

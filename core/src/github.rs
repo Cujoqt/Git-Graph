@@ -175,13 +175,20 @@ impl Github {
             })
             .await?;
         let mut repos = Vec::new();
-        // A suspended installation answers 403, which would fail the whole list.
+        // A suspended installation would only answer 403.
         for installation in installations.iter().filter(|i| i.suspended_at.is_none()) {
             let path = format!("/user/installations/{}/repositories", installation.id);
-            let found = self
+            match self
                 .pages(token, &path, |page: Repositories| page.repositories)
-                .await?;
-            repos.extend(found.into_iter().map(Repo::from));
+                .await
+            {
+                Ok(found) => repos.extend(found.into_iter().map(Repo::from)),
+                // Suspended or removed since it was listed, or closed to this
+                // user, say by an organisation's rules. The others still count.
+                Err(GithubError::NotFound) => {}
+                Err(GithubError::Api(why)) if why == "HTTP 403" => {}
+                Err(error) => return Err(error),
+            }
         }
         // Same-format UTC times sort as text, and `None` sorts before them all.
         repos.sort_by(|a, b| b.pushed_at.cmp(&a.pushed_at));

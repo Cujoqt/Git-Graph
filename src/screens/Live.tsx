@@ -126,6 +126,7 @@ export default function Live({ repo, onLeave, onSignedOut }: Props) {
 const troubles: Partial<Record<NonNullable<bridge.SyncStatus["error"]>, string>> = {
   offline: "Offline.",
   failed: "GitHub gave an unexpected answer.",
+  keychain: "Could not open your system keychain.",
   rateLimited: "GitHub asked the app to slow down.",
 };
 

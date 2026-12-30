@@ -58,8 +58,10 @@ pub async fn wait_for<F: Future<Output = ()>>(
 pub enum SyncError {
     /// GitHub could not be reached.
     Offline,
-    /// An answer that makes no sense, or a keychain that would not open.
+    /// An answer that makes no sense.
     Failed,
+    /// The system keychain would not open.
+    Keychain,
     RateLimited,
     SignedOut,
     /// Deleted, moved, or no longer shared with the app.
@@ -145,6 +147,10 @@ pub async fn run<P: Future<Output = ()>>(
                 let error = match failed {
                     Failed::Github(GithubError::Network(_))
                     | Failed::Auth(AuthError::Network(_)) => SyncError::Offline,
+                    // `Session` marks what its store refused this way.
+                    Failed::Auth(AuthError::Bad(why)) if why.starts_with("keychain:") => {
+                        SyncError::Keychain
+                    }
                     _ => SyncError::Failed,
                 };
                 (Some(error), Some(delay))

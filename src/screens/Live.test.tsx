@@ -68,6 +68,7 @@ const snapshot = (extra: Partial<Snapshot> = {}): Snapshot => ({
     { name: "alerts", commits: [commit("a1", { title: "Retry when busy", body: "Tries three times." })] },
   ],
   pulls: [pull()],
+  pullCount: extra.pulls?.length ?? 1,
   activity: [activity(1)],
   fetchedAt: NOW,
   ...extra,
@@ -177,6 +178,19 @@ test("lists pull requests with a Review button", async () => {
   expect(screen.getByText("Checking 2 of 3")).toBeTruthy();
   await click("Review Draw the lanes");
   expect(bridge.openGithub).toHaveBeenCalledWith("https://github.com/octo/graph/pull/7");
+});
+
+test("says how many pull requests there are when not all are listed", async () => {
+  await show();
+  sendSnapshot(snapshot({ pulls: [pull(), pull({ number: 8 })], pullCount: 57 }));
+  expect(screen.getByRole("heading", { name: "Pull requests 2 of 57" })).toBeTruthy();
+});
+
+test("pull requests that could not be read are not a clean slate", async () => {
+  await show();
+  sendSnapshot(snapshot({ branches: [], activity: [], pulls: [], pullCount: 2 }));
+  expect(screen.getByRole("heading", { name: "Pull requests 0 of 2" })).toBeTruthy();
+  expect(screen.queryByText(/all caught up|No commits yet/)).toBeNull();
 });
 
 test("says where the pull request is when the browser will not open", async () => {

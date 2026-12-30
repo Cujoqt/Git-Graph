@@ -67,7 +67,10 @@ export type Snapshot = {
   name: string;
   defaultBranch: string;
   branches: Branch[];
+  /** The open ones updated last. */
   pulls: PullRequest[];
+  /** All the open ones, which can be more than `pulls` holds. */
+  pullCount: number;
   activity: Activity[];
   /** Unix seconds. */
   fetchedAt: number;

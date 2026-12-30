@@ -10,6 +10,8 @@ type Props = {
   rows: Row[];
   /** In an order that holds still: moving one replays its entrance. */
   pulls: PullRequest[];
+  /** How many are open, listed in `pulls` or not. */
+  pullCount: number;
   /** Unix seconds. */
   now: number;
   /** The rows were made from commits, as GitHub gave no activity list. */
@@ -21,7 +23,8 @@ type Props = {
 /** Room the hover card needs under a row before it opens above it instead. */
 const CARD_HEIGHT = 200;
 
-export default function Graph({ lanes, rows, pulls, now, fromCommits, empty, onReview }: Props) {
+export default function Graph(props: Props) {
+  const { lanes, rows, pulls, pullCount, now, fromCommits, empty, onReview } = props;
   const { paths, nodes, rowTops, pullTops, days, nowTop, textLeft, height } = layout(
     lanes,
     rows,
@@ -102,10 +105,15 @@ export default function Graph({ lanes, rows, pulls, now, fromCommits, empty, onR
             <p className="nothing">No commits yet</p>
           ) : (
             <h2>
-              Pull requests {pulls.length > 0 && <span className="count">{pulls.length}</span>}
+              Pull requests{" "}
+              {pullCount > 0 && (
+                <span className="count">
+                  {pullCount > pulls.length ? `${pulls.length} of ${pullCount}` : pullCount}
+                </span>
+              )}
             </h2>
           )}
-          {!empty && pulls.length === 0 && (
+          {!empty && pullCount === 0 && (
             <p className="nothing">You are all caught up. New requests will land here.</p>
           )}
           <ul>

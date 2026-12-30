@@ -139,6 +139,7 @@ export function sample(owner: string, name: string, now: number): Snapshot {
       pull(11, "feat/github-sign-in", "Sign in with GitHub", "Connect your account with a short code and choose which repositories the app can see.", 50 * MINUTE, 3),
       pull(10, "feat/dot-lanes", "Draw the dotted branch lanes", "Every branch gets its own colour and lane, drawn as a stream of dots.", 90 * MINUTE, 3),
     ],
+    pullCount: 3,
     activity: feed,
     fetchedAt: now,
   };

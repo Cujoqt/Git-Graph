@@ -198,9 +198,10 @@ function Picture({ snapshot, onReview }: PictureProps) {
       lanes={lanes}
       rows={rows}
       pulls={pulls}
+      pullCount={snapshot.pullCount}
       now={now}
       fromCommits={snapshot.activity.length === 0}
-      empty={rows.length === 0 && pulls.length === 0}
+      empty={rows.length === 0 && snapshot.pullCount === 0}
       onReview={onReview}
     />
   );

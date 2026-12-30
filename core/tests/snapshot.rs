@@ -132,6 +132,9 @@ async fn parses_branches_pulls_and_activity() {
     assert_eq!(start.author, "Someone Offline");
     assert_eq!(start.changed_files, 0);
 
+    // The query asks for a page of them.
+    assert_eq!(snapshot.pull_count, 57);
+    assert_eq!(snapshot.pulls.len(), 2);
     let pull = &snapshot.pulls[0];
     assert_eq!(pull.number, 7);
     assert_eq!(pull.title, "Add dots");
@@ -194,6 +197,7 @@ async fn crosses_to_the_web_view_in_camel_case() {
     let snapshot = &value["snapshot"];
     assert_eq!(snapshot["defaultBranch"], "main");
     assert_eq!(snapshot["fetchedAt"], NOW);
+    assert_eq!(snapshot["pullCount"], 57);
     assert!(snapshot["branches"][0]["commits"][0]["changedFiles"].is_u64());
     assert!(snapshot["branches"][0]["commits"][0]["avatarUrl"].is_string());
     for key in [

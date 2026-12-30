@@ -38,6 +38,7 @@
         }
       },
       "pullRequests": {
+        "totalCount": 57,
         "nodes": [
           {
             "number": 7,

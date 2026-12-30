@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as bridge from "../bridge";
 import { describe } from "./messages";
 import { ago } from "./time";
+import { useSignOut } from "./useSignOut";
 
 type Props = {
   onWatch: (repo: bridge.Repo) => void;
-  onSignedOut: (message: string) => void;
+  onSignedOut: (message?: string) => void;
   notice?: string;
 };
 
@@ -14,6 +15,9 @@ export default function Repos({ onWatch, onSignedOut, notice }: Props) {
   const [problem, setProblem] = useState<string>();
   const [search, setSearch] = useState("");
   const [installUrl, setInstallUrl] = useState<string>();
+  /** Kept apart from `problem`, which offers to load the list again. */
+  const [signOutProblem, setSignOutProblem] = useState<string>();
+  const { signingOut, signOut } = useSignOut(onSignedOut, setSignOutProblem);
   // Only the latest load may change the screen.
   const latest = useRef(0);
 
@@ -53,13 +57,23 @@ export default function Repos({ onWatch, onSignedOut, notice }: Props) {
 
   return (
     <main className="repos">
-      <h1>Pick a repository</h1>
+      <header>
+        <h1>Pick a repository</h1>
+        <button className="quiet" disabled={signingOut} onClick={signOut}>
+          Sign out
+        </button>
+      </header>
       <p className="muted">
         These are the ones you allowed. Switch between them any time from the graph's title.
       </p>
       {notice && (
         <p className="problem" role="status">
           {notice}
+        </p>
+      )}
+      {signOutProblem && (
+        <p className="problem" role="alert">
+          {signOutProblem}
         </p>
       )}
       <input

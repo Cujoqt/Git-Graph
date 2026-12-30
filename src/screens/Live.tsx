@@ -6,6 +6,7 @@ import { buildRows, workingNow } from "../model/rows";
 import type { PullRequest, Snapshot } from "../model/types";
 import { describe } from "./messages";
 import { ago, useNow } from "./time";
+import { useSignOut } from "./useSignOut";
 
 type Props = {
   repo: bridge.Repo;
@@ -25,7 +26,7 @@ export default function Live({ repo, onLeave, onSignedOut }: Props) {
   /** Why the watch could not start. */
   const [stuck, setStuck] = useState<string>();
   const [attempt, setAttempt] = useState(0);
-  const [signingOut, setSigningOut] = useState(false);
+  const { signingOut, signOut } = useSignOut(onSignedOut, setProblem);
   // The watch must not restart because the parent passed new functions.
   const leave = useRef({ onLeave, onSignedOut });
   useEffect(() => {
@@ -67,20 +68,6 @@ export default function Live({ repo, onLeave, onSignedOut }: Props) {
       bridge.unwatch().catch(() => {});
     };
   }, [owner, name, attempt]);
-
-  async function signOut() {
-    setSigningOut(true);
-    setProblem(undefined);
-    try {
-      await bridge.signOut();
-      onSignedOut(undefined);
-    } catch (failure) {
-      // Signed out all the same, though the next start would sign in again.
-      if (failure === "notRemoved") return onSignedOut(describe(failure));
-      setSigningOut(false);
-      setProblem("Could not sign out. Try again.");
-    }
-  }
 
   function review(pull: PullRequest) {
     const url = `https://github.com/${owner}/${name}/pull/${pull.number}`;
